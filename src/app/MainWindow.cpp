@@ -3,6 +3,7 @@
 #include "ProfileDialog.h"
 #include "TerminalPage.h"
 #include "TabTitleSettingsWidget.h"
+#include "ShortcutSettingsDialog.h"
 #include "../terminal/TerminalWidgetFactory.h"
 
 #include <QAction>
@@ -81,6 +82,9 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle(tr("QakeTerm"));
     resize(1100, 720);
 
+    QSettings shortcutSettings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
+    shortcutSequences_ = ShortcutSettings::load(shortcutSettings);
+
     splitter_ = new QSplitter(Qt::Horizontal, this);
     splitter_->setChildrenCollapsible(false);
     sideButtonPanel_ = new TerminalButtonPanel(splitter_);
@@ -120,35 +124,38 @@ MainWindow::MainWindow(QWidget *parent)
     profileSelector_->setToolTip(tr("Profile used for the next terminal"));
     toolbar->addWidget(profileSelector_);
 
-    auto *newTerminalAction = new QAction(tr("New tab"), this);
-    newTerminalAction->setObjectName(QStringLiteral("newTabAction"));
-    newTerminalAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+T")));
-    newTerminalAction->setShortcutContext(Qt::WindowShortcut);
-    addAction(newTerminalAction);
-    toolbar->addAction(newTerminalAction);
-    connect(newTerminalAction, &QAction::triggered, this, &MainWindow::openNewTerminal);
+    newTabAction_ = new QAction(tr("New tab"), this);
+    newTabAction_->setObjectName(QStringLiteral("newTabAction"));
+    newTabAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(newTabAction_);
+    toolbar->addAction(newTabAction_);
+    connect(newTabAction_, &QAction::triggered, this, &MainWindow::openNewTerminal);
 
     auto *manageProfilesAction = toolbar->addAction(tr("Profiles…"));
     connect(manageProfilesAction, &QAction::triggered, this, &MainWindow::manageProfiles);
 
     QMenu *fileMenu = menuBar()->addMenu(tr("File"));
-    fileMenu->addAction(newTerminalAction);
-    QAction *closeAction = fileMenu->addAction(tr("Close current tab"));
-    closeAction->setObjectName(QStringLiteral("closeCurrentTabAction"));
-    closeAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+W")));
-    closeAction->setShortcutContext(Qt::WindowShortcut);
-    addAction(closeAction);
-    connect(closeAction, &QAction::triggered, this, [this] {
+    fileMenu->addAction(newTabAction_);
+    closeCurrentTabAction_ = fileMenu->addAction(tr("Close current tab"));
+    closeCurrentTabAction_->setObjectName(QStringLiteral("closeCurrentTabAction"));
+    closeCurrentTabAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(closeCurrentTabAction_);
+    connect(closeCurrentTabAction_, &QAction::triggered, this, [this] {
         closeTerminal(tabs_->currentIndex());
     });
     fileMenu->addSeparator();
-    QAction *quitAction = fileMenu->addAction(tr("Quit"));
-    quitAction->setShortcut(QKeySequence::Quit);
-    connect(quitAction, &QAction::triggered, this, &QWidget::close);
+    quitAction_ = fileMenu->addAction(tr("Quit"));
+    quitAction_->setObjectName(QStringLiteral("quitApplicationAction"));
+    quitAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(quitAction_);
+    connect(quitAction_, &QAction::triggered, this, &QWidget::close);
 
     QMenu *profilesMenu = menuBar()->addMenu(tr("Profiles"));
-    QAction *editProfilesAction = profilesMenu->addAction(tr("Manage profiles…"));
-    connect(editProfilesAction, &QAction::triggered, this, &MainWindow::manageProfiles);
+    manageProfilesAction_ = profilesMenu->addAction(tr("Manage profiles…"));
+    manageProfilesAction_->setObjectName(QStringLiteral("manageProfilesAction"));
+    manageProfilesAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(manageProfilesAction_);
+    connect(manageProfilesAction_, &QAction::triggered, this, &MainWindow::manageProfiles);
 
     QMenu *viewMenu = menuBar()->addMenu(tr("View"));
     tabPositionActions_ = new QActionGroup(this);
@@ -199,26 +206,47 @@ MainWindow::MainWindow(QWidget *parent)
     connect(tabCloseButtonActions_, &QActionGroup::triggered,
             this, &MainWindow::setTabCloseButtonModeFromAction);
     viewMenu->addSeparator();
-    QAction *tabTitleSettingsAction = viewMenu->addAction(tr("Tab title settings…"));
-    connect(tabTitleSettingsAction, &QAction::triggered,
+    editTabTitleSettingsAction_ = viewMenu->addAction(tr("Tab title settings…"));
+    editTabTitleSettingsAction_->setObjectName(QStringLiteral("editTabTitleSettingsAction"));
+    editTabTitleSettingsAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(editTabTitleSettingsAction_);
+    connect(editTabTitleSettingsAction_, &QAction::triggered,
             this, &MainWindow::editTabTitleSettings);
-    QAction *paddingAction = viewMenu->addAction(tr("Terminal padding…"));
-    connect(paddingAction, &QAction::triggered, this, &MainWindow::editTerminalPadding);
+    editTerminalPaddingAction_ = viewMenu->addAction(tr("Terminal padding…"));
+    editTerminalPaddingAction_->setObjectName(QStringLiteral("editTerminalPaddingAction"));
+    editTerminalPaddingAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(editTerminalPaddingAction_);
+    connect(editTerminalPaddingAction_, &QAction::triggered,
+            this, &MainWindow::editTerminalPadding);
 
     QMenu *settingsMenu = menuBar()->addMenu(tr("Settings"));
+    editKeyboardShortcutsAction_ = settingsMenu->addAction(tr("Keyboard shortcuts…"));
+    editKeyboardShortcutsAction_->setObjectName(QStringLiteral("editKeyboardShortcutsAction"));
+    editKeyboardShortcutsAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(editKeyboardShortcutsAction_);
+    connect(editKeyboardShortcutsAction_, &QAction::triggered,
+            this, &MainWindow::editKeyboardShortcuts);
+    settingsMenu->addSeparator();
     confirmMultilinePasteAction_ = settingsMenu->addAction(tr("Confirm multiline paste"));
+    confirmMultilinePasteAction_->setObjectName(
+        QStringLiteral("toggleMultilinePasteConfirmationAction"));
     confirmMultilinePasteAction_->setCheckable(true);
+    confirmMultilinePasteAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(confirmMultilinePasteAction_);
     connect(confirmMultilinePasteAction_, &QAction::toggled,
             this, &MainWindow::setConfirmMultilinePasteEnabled);
     multilinePasteConfirmationFilter_ = new MultilinePasteConfirmationFilter(
         [this] { setConfirmMultilinePasteEnabled(false); }, this);
     qApp->installEventFilter(multilinePasteConfirmationFilter_);
 
-    auto *renameAction = new QAction(tr("Rename current terminal…"), this);
-    renameAction->setShortcut(QKeySequence(Qt::Key_F2));
-    renameAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-    addAction(renameAction);
-    connect(renameAction, &QAction::triggered, this, &MainWindow::renameCurrentTab);
+    renameCurrentTabAction_ = new QAction(tr("Rename current terminal…"), this);
+    renameCurrentTabAction_->setObjectName(QStringLiteral("renameCurrentTabAction"));
+    renameCurrentTabAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(renameCurrentTabAction_);
+    connect(renameCurrentTabAction_, &QAction::triggered,
+            this, &MainWindow::renameCurrentTab);
+
+    applyShortcutSettings();
 
     QString profileError;
     profiles_ = profileStore_.load(&profileError);
@@ -705,6 +733,44 @@ void MainWindow::applyProfileToTab(int index, const QString &profileId)
         messages.append(tr("Background: %1").arg(backgroundError));
     }
     statusBar()->showMessage(messages.join(QLatin1Char(' ')), 12000);
+}
+
+void MainWindow::editKeyboardShortcuts()
+{
+    ShortcutSettingsDialog dialog(shortcutSequences_, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    const QHash<QString, QKeySequence> updated = dialog.shortcuts();
+    QDir().mkpath(ProfileStore::defaultConfigDirectory());
+    QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
+    if (!ShortcutSettings::save(settings, updated)) {
+        statusBar()->showMessage(tr("Could not save keyboard shortcuts."), 10000);
+        return;
+    }
+
+    shortcutSequences_ = updated;
+    applyShortcutSettings();
+    statusBar()->showMessage(tr("Keyboard shortcuts saved."), 3000);
+}
+
+void MainWindow::applyShortcutSettings()
+{
+    const auto sequence = [this](const char *id) {
+        return shortcutSequences_.value(QString::fromLatin1(id));
+    };
+
+    newTabAction_->setShortcut(sequence("newTab"));
+    closeCurrentTabAction_->setShortcut(sequence("closeCurrentTab"));
+    tabs_->setNavigationShortcuts(sequence("nextTab"), sequence("previousTab"));
+    renameCurrentTabAction_->setShortcut(sequence("renameCurrentTab"));
+    manageProfilesAction_->setShortcut(sequence("manageProfiles"));
+    confirmMultilinePasteAction_->setShortcut(sequence("toggleMultilinePasteConfirmation"));
+    editTabTitleSettingsAction_->setShortcut(sequence("editTabTitleSettings"));
+    editTerminalPaddingAction_->setShortcut(sequence("editTerminalPadding"));
+    editKeyboardShortcutsAction_->setShortcut(sequence("editKeyboardShortcuts"));
+    quitAction_->setShortcut(sequence("quitApplication"));
 }
 
 void MainWindow::renameCurrentTab()

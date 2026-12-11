@@ -61,10 +61,14 @@ its stack. The horizontal side panel maps a dropped source and target to their
 page widgets, then requests the native tab-bar move after the Drop event has
 finished. This keeps page identity and running terminal state attached to the
 tab while the panel follows the resulting `tabMoved` signal. Window-scoped
-`Ctrl+T`, `Ctrl+Tab` and `Ctrl+Shift+Tab` actions create and cycle tabs even
-when focus is inside a terminal widget or the sibling side-button panel. The
-close-tab shortcut remains `Ctrl+Shift+W` so terminal `Ctrl+W` word-erasure
-behavior is not intercepted.
+actions create and cycle tabs even when focus is inside a terminal widget or
+the sibling side-button panel. Application shortcuts are editable from
+**Settings -> Keyboard shortcuts…** and stored in the `shortcuts` group of
+`ui.ini` using portable `QKeySequence` text. The defaults are `Ctrl+T` for a
+new tab, `Ctrl+Tab` / `Ctrl+Shift+Tab` for next/previous tab, `Ctrl+Shift+W`
+to close the current tab and `F2` to rename it. `Ctrl+W` remains available to
+the terminal for word editing. Empty shortcuts disable their action; identical
+and prefix-conflicting sequences are rejected before saving.
 
 Tab titles are formatted by a separate configuration model. Global settings
 choose the source (working directory plus foreground process/shell, OSC title,

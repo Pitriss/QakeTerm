@@ -8,6 +8,7 @@
 #include <QFontMetrics>
 #include <QHoverEvent>
 #include <QKeySequence>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
@@ -564,27 +565,47 @@ TerminalTabWidget::TerminalTabWidget(QWidget *parent)
         [this](int index) { emit tabCloseRequested(index); }, this);
     setTabBar(tabBar_);
 
-    auto *nextTabAction = new QAction(tr("Next tab"), this);
-    nextTabAction->setObjectName(QStringLiteral("nextTabAction"));
-    nextTabAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Tab")));
-    nextTabAction->setShortcutContext(Qt::WindowShortcut);
-    addAction(nextTabAction);
-    connect(nextTabAction, &QAction::triggered, this, [this] {
+    nextTabAction_ = new QAction(tr("Next tab"), this);
+    nextTabAction_->setObjectName(QStringLiteral("nextTabAction"));
+    nextTabAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Tab")));
+    nextTabAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(nextTabAction_);
+    connect(nextTabAction_, &QAction::triggered, this, [this] {
         if (count() > 1) {
             setCurrentIndex((currentIndex() + 1) % count());
         }
     });
 
-    auto *previousTabAction = new QAction(tr("Previous tab"), this);
-    previousTabAction->setObjectName(QStringLiteral("previousTabAction"));
-    previousTabAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+Tab")));
-    previousTabAction->setShortcutContext(Qt::WindowShortcut);
-    addAction(previousTabAction);
-    connect(previousTabAction, &QAction::triggered, this, [this] {
+    previousTabAction_ = new QAction(tr("Previous tab"), this);
+    previousTabAction_->setObjectName(QStringLiteral("previousTabAction"));
+    previousTabAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+Tab")));
+    previousTabAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(previousTabAction_);
+    connect(previousTabAction_, &QAction::triggered, this, [this] {
         if (count() > 1) {
             setCurrentIndex((currentIndex() + count() - 1) % count());
         }
     });
+}
+
+void TerminalTabWidget::setNavigationShortcuts(const QKeySequence &next,
+                                               const QKeySequence &previous)
+{
+    nextTabAction_->setShortcut(next);
+    previousTabAction_->setShortcut(previous);
+}
+
+void TerminalTabWidget::keyPressEvent(QKeyEvent *event)
+{
+    if ((event->key() == Qt::Key_Tab || event->key() == Qt::Key_Backtab)
+        && event->modifiers().testFlag(Qt::ControlModifier)) {
+        // QTabWidget has a built-in Ctrl+Tab handler. Navigation is managed by
+        // the configurable window actions above, so an empty/reassigned
+        // shortcut must not leave the Qt default active behind the user's back.
+        event->accept();
+        return;
+    }
+    QTabWidget::keyPressEvent(event);
 }
 
 void TerminalTabWidget::setTabPosition(QTabWidget::TabPosition position)

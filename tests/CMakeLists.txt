@@ -218,3 +218,29 @@ add_test(NAME qaketerm-multiline-paste COMMAND qaketerm-multiline-paste-tests)
 set_tests_properties(qaketerm-multiline-paste PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
+
+
+add_executable(qaketerm-shortcut-settings-tests
+    tst_shortcut_settings.cpp
+    ../src/config/ShortcutSettings.cpp
+    ../src/config/ShortcutSettings.h
+    ../src/app/ShortcutSettingsDialog.cpp
+    ../src/app/ShortcutSettingsDialog.h
+)
+
+target_include_directories(qaketerm-shortcut-settings-tests
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/config
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/app
+)
+
+target_link_libraries(qaketerm-shortcut-settings-tests
+    PRIVATE
+        Qt6::Widgets
+        Qt6::Test
+)
+
+add_test(NAME qaketerm-shortcut-settings COMMAND qaketerm-shortcut-settings-tests)
+set_tests_properties(qaketerm-shortcut-settings PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+)

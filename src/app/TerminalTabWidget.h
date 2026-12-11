@@ -1,8 +1,11 @@
 #pragma once
 
 #include <QTabWidget>
+#include <QKeySequence>
 
+class QAction;
 class MiddleClickTabBar;
+class QKeyEvent;
 class QTabBar;
 
 class TerminalTabWidget final : public QTabWidget
@@ -18,7 +21,13 @@ public:
 
     void setCloseButtonMode(CloseButtonMode mode);
     CloseButtonMode closeButtonMode() const;
+    void setNavigationShortcuts(const QKeySequence &next, const QKeySequence &previous);
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override;
 
 private:
     MiddleClickTabBar *tabBar_ = nullptr;
+    QAction *nextTabAction_ = nullptr;
+    QAction *previousTabAction_ = nullptr;
 };

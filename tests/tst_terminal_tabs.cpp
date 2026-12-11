@@ -103,6 +103,45 @@ private slots:
         QTRY_COMPARE(tabs.currentIndex(), 0);
     }
 
+    void navigationShortcutsCanBeChangedAndDisabled()
+    {
+        TerminalTabWidget tabs;
+        auto *firstPage = new QWidget;
+        auto *secondPage = new QWidget;
+        auto *firstInput = new QLineEdit(firstPage);
+        auto *secondInput = new QLineEdit(secondPage);
+        tabs.addTab(firstPage, QStringLiteral("First"));
+        tabs.addTab(secondPage, QStringLiteral("Second"));
+        tabs.resize(640, 360);
+        tabs.show();
+        tabs.activateWindow();
+
+        const QKeySequence next(QStringLiteral("Ctrl+Alt+N"));
+        const QKeySequence previous(QStringLiteral("Ctrl+Alt+P"));
+        tabs.setNavigationShortcuts(next, previous);
+        QAction *nextAction = tabs.findChild<QAction *>(QStringLiteral("nextTabAction"));
+        QAction *previousAction = tabs.findChild<QAction *>(QStringLiteral("previousTabAction"));
+        QVERIFY(nextAction);
+        QVERIFY(previousAction);
+        QCOMPARE(nextAction->shortcut(), next);
+        QCOMPARE(previousAction->shortcut(), previous);
+
+        firstInput->setFocus();
+        QTRY_VERIFY(firstInput->hasFocus());
+        QTest::keyClick(firstInput, Qt::Key_N, Qt::ControlModifier | Qt::AltModifier);
+        QTRY_COMPARE(tabs.currentIndex(), 1);
+        secondInput->setFocus();
+        QTRY_VERIFY(secondInput->hasFocus());
+        QTest::keyClick(secondInput, Qt::Key_P, Qt::ControlModifier | Qt::AltModifier);
+        QTRY_COMPARE(tabs.currentIndex(), 0);
+
+        tabs.setNavigationShortcuts(QKeySequence(), QKeySequence());
+        QCOMPARE(nextAction->shortcut(), QKeySequence());
+        QCOMPARE(previousAction->shortcut(), QKeySequence());
+        QTest::keyClick(&tabs, Qt::Key_Tab, Qt::ControlModifier);
+        QCOMPARE(tabs.currentIndex(), 0);
+    }
+
     void middleClickEmitsClickedTabIndex()
     {
         TerminalTabWidget tabs;

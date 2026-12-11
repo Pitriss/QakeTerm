@@ -14,6 +14,8 @@ add_executable(qaketerm
     app/TerminalButtonPanel.h
     app/ProfileDialog.cpp
     app/ProfileDialog.h
+    app/ShortcutSettingsDialog.cpp
+    app/ShortcutSettingsDialog.h
     app/TabTitleSettingsWidget.cpp
     app/TabTitleSettingsWidget.h
     config/ColorSchemeCatalog.cpp
@@ -24,6 +26,8 @@ add_executable(qaketerm
     config/TabTitleSettings.h
     config/ProfileStore.cpp
     config/ProfileStore.h
+    config/ShortcutSettings.cpp
+    config/ShortcutSettings.h
     terminal/TerminalWidgetFactory.cpp
     terminal/TerminalWidgetFactory.h
     terminal/ShellIntegration.cpp

@@ -5,6 +5,7 @@
 #include "TerminalButtonPanel.h"
 #include "MultilinePasteConfirmationFilter.h"
 #include "../config/TabTitleSettings.h"
+#include "../config/ShortcutSettings.h"
 
 #include <QMainWindow>
 #include <QList>
@@ -43,12 +44,14 @@ private slots:
     void setConfirmMultilinePasteEnabled(bool enabled);
     void editTerminalPadding();
     void editTabTitleSettings();
+    void editKeyboardShortcuts();
     void renameCurrentTab();
 
 private:
     void populateProfileSelector();
     TerminalProfile selectedProfile() const;
     void restoreUiSettings();
+    void applyShortcutSettings();
     void setTerminalPadding(int padding);
     void saveTabPosition(QTabWidget::TabPosition position);
     void saveSideTabLayout(bool horizontal);
@@ -74,7 +77,16 @@ private:
     QActionGroup *sideTabTextActions_ = nullptr;
     QMenu *sideTabTextMenu_ = nullptr;
     QActionGroup *tabCloseButtonActions_ = nullptr;
+    QAction *newTabAction_ = nullptr;
+    QAction *closeCurrentTabAction_ = nullptr;
+    QAction *quitAction_ = nullptr;
+    QAction *manageProfilesAction_ = nullptr;
+    QAction *editTabTitleSettingsAction_ = nullptr;
+    QAction *editTerminalPaddingAction_ = nullptr;
+    QAction *editKeyboardShortcutsAction_ = nullptr;
+    QAction *renameCurrentTabAction_ = nullptr;
     QAction *confirmMultilinePasteAction_ = nullptr;
+    QHash<QString, QKeySequence> shortcutSequences_;
     MultilinePasteConfirmationFilter *multilinePasteConfirmationFilter_ = nullptr;
     int terminalPadding_ = 6;
     int sidePanelWidth_ = 210;

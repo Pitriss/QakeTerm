@@ -8,7 +8,7 @@ The current functional slice provides:
 
 - QTermWidget as the only terminal backend.
 - A single tab collection with movable tabs. Drag-and-drop reordering works in the native tab bar and the horizontal side-button panel.
-- `Ctrl+T` opens a new tab; `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle through tabs, including while a terminal child widget has focus.
+- Keyboard shortcuts are configurable from **Settings -> Keyboard shortcuts…**. Defaults are `Ctrl+T` for a new tab, `Ctrl+Tab` / `Ctrl+Shift+Tab` for tab navigation, `Ctrl+Shift+W` to close the current tab and `F2` to rename it. The close shortcut deliberately does not use `Ctrl+W`, which remains available for terminal word editing.
 - Multiline paste is confirmed by default. The paste dialog offers **Do not ask again**; confirmation can be re-enabled from **Settings -> Confirm multiline paste**.
 - Left, bottom or right tab navigation. Both side positions can use a resizable
   horizontal button panel; the panel moves to the selected side. Vertical side
@@ -19,7 +19,7 @@ The current functional slice provides:
 - Horizontal side-panel buttons contain their own close button; the close button is not a separate adjacent column.
 - System Qt theme/style inheritance; no forced application-wide stylesheet.
 
-The following are planned but **not implemented yet**: persistent PTY/session runtime, crash recovery, persistent tab rename, close lock (including Ctrl+D/EOF), read-only mode, CPU/RAM monitoring, Plasma D-Bus integration, global shortcut and drop-down window behavior.
+The following are planned but **not implemented yet**: persistent PTY/session runtime, crash recovery, persistent tab rename, close lock (including Ctrl+D/EOF), read-only mode, CPU/RAM monitoring, Plasma D-Bus integration, a desktop global shortcut and drop-down window behavior.
 There is no workspace manager in the initial scope. Named workspaces are deferred to a low-priority future milestone. Konsole KPart and kitty are also deferred; they are not build or runtime dependencies.
 
 ## Architecture priorities
@@ -67,6 +67,7 @@ Profiles are stored in `${XDG_CONFIG_HOME:-~/.config}/qaketerm/profiles.ini`. Th
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Terminal profiles and appearance](docs/TERMINAL_PROFILES.md)
+- [Keyboard shortcuts](docs/KEYBOARD_SHORTCUTS.md)
 - [Session recovery](docs/SESSION_RECOVERY.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Project context](.ai/PROJECT_CONTEXT.md)
