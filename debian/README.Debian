@@ -1,0 +1,6 @@
+QakeTerm is at the initial functional-skeleton stage.
+
+The current application uses QTermWidget and editable terminal profiles. Persistent
+PTY ownership, crash recovery, tab locking and Plasma integration are not yet
+implemented. The package metadata has not yet been validated by a complete
+Debian source-package build or installation test.

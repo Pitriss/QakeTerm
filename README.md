@@ -1,69 +1,74 @@
 # QakeTerm
 
-QakeTerm is a standalone Qt 6 terminal workspace manager with persistent sessions and pluggable terminal providers.
+QakeTerm is a standalone Qt 6 terminal manager focused on reliable, profile-driven terminal sessions. It is inspired by drop-down terminals such as Yakuake, but the application core does not depend on KDE Frameworks.
 
-The application must remain useful without KDE Frameworks. Plasma integration is optional; the core UI, workspace model, session manager, monitoring and configuration are desktop-independent.
+## Current implementation
 
-## Project status
+The current functional slice provides:
 
-**Bootstrap stage.** This repository starts with the project skeleton and design decisions. Terminal backends, persistent PTY recovery and desktop integration are not implemented yet.
+- QTermWidget as the only terminal backend.
+- A single tab collection with movable tabs. Drag-and-drop reordering works in the native tab bar and the horizontal-left button panel.
+- `Ctrl+T` opens a new tab; `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle through tabs, including while a terminal child widget has focus.
+- Multiline paste is confirmed by default. The paste dialog offers **Do not ask again**; confirmation can be re-enabled from **Settings -> Confirm multiline paste**.
+- Left, bottom or right tab navigation. Horizontal-left navigation uses a resizable button panel; other positions use the native QTabBar.
+- Editable terminal profiles with shell, arguments, working directory, environment, font, color scheme, automatic `.colorscheme` wallpaper detection (with an explicit profile image override) and scrollback. A tab context menu can switch the active terminal to another profile; appearance and scrollback update immediately while shell launch settings remain unchanged.
+- Configurable tab titles: working directory plus foreground process or shell, OSC title, foreground process, shell or profile name. Global defaults can be overridden per profile; tooltip fields are independently selectable.
+- Foreground process and working directory discovery from QTermWidget's foreground process group and Linux `/proc`; Bash also emits OSC 0 titles. Session-local manual rename with F2, double-click or context menu takes precedence over automatic titles.
+- Horizontal-left panel buttons contain their own close button; the close button is not a separate adjacent column.
+- System Qt theme/style inheritance; no forced application-wide stylesheet.
 
-## Terminal providers
+The following are planned but **not implemented yet**: persistent PTY/session runtime, crash recovery, persistent tab rename, close lock (including Ctrl+D/EOF), read-only mode, CPU/RAM monitoring, Plasma D-Bus integration, global shortcut and drop-down window behavior.
+There is no workspace manager in the initial scope. Named workspaces are deferred to a low-priority future milestone. Konsole KPart and kitty are also deferred; they are not build or runtime dependencies.
 
-| Provider | Mode | Role |
-| --- | --- | --- |
-| [QTermWidget](https://github.com/lxqt/qtermwidget) | Embedded Qt widget | Default embedded terminal |
-| Konsole KPart | Embedded KDE component | Optional backend, loaded only when available |
-| [kitty](https://github.com/kovidgoyal/kitty) | External process/provider | Experimental integration through kitty Remote Control |
+## Architecture priorities
 
-The core must not depend on a particular terminal engine. kitty is an external provider, not an embedded QWidget.
+1. Make a profile-driven QTermWidget terminal usable.
+2. Separate session/process lifetime from the GUI and terminal renderer, then prove crash recovery with a PTY/session-runtime PoC.
+3. Complete tab controls: persistent rename, close lock, Ctrl+D/EOF guard and read-only mode.
+4. Add Plasma integration and process resource monitoring.
+5. Consider split views and other convenience features.
+6. Revisit workspaces and alternative terminal providers only when there is a concrete need.
 
-## Main goals
+Restoring tab metadata is not the same as preserving a running process. QakeTerm must not claim crash-safe sessions until a shell and foreground process demonstrably survive forced GUI termination and can be reattached without replaying commands.
 
-- Qt 6 Widgets application with no mandatory KDE Frameworks dependency.
-- Optional Plasma 6 integration through D-Bus, global shortcuts, notifications and desktop-specific window behavior.
-- Session/workspace persistence and recovery after a GUI crash.
-- Session runtime independent of the GUI and terminal renderer.
-- Tab bar placement: left, bottom or right.
-- Rename tabs using F2, double-click or the context menu.
-- Lock tabs against accidental close, including close actions and Ctrl+D/EOF where the provider can enforce it.
-- Separate read-only mode.
-- CPU and RAM tooltip based on the complete session process tree.
-- Theme support that respects the active Qt desktop style; terminal color schemes remain provider-specific.
-- Optional split views, workspaces, templates and activity notifications.
+## Dependencies
 
-## Session recovery constraint
+On Debian 13 (Trixie):
 
-Restoring tab metadata is not the same as preserving a running process. QakeTerm must not claim crash-safe sessions until a persistent PTY/session runtime has been demonstrated.
+```sh
+sudo apt install build-essential cmake qt6-base-dev libqtermwidget-dev
+```
 
-The first technical proof of concept must verify:
+The Debian development package is `libqtermwidget-dev`; the runtime library is `libqtermwidget6-2`. QTermWidget is the Qt 6 embeddable terminal widget from LXQt. It is the only terminal backend used by this initial implementation.
 
-1. A shell and foreground process can outlive the GUI.
-2. A restarted GUI can reconnect to the same PTY.
-3. Input, output, resize and scrollback work after reconnect.
-4. Killing the GUI does not silently restart or replay the last command.
+## Build and test
 
-The choice between a dedicated PTY broker and an existing session manager remains open until this proof is complete.
-
-## Build
-
-The initial skeleton requires Qt 6 Widgets and CMake.
+The managed project workspace provides `.tmp/` and `.log/`; use those paths directly.
 
 ```sh
 cmake -S . -B .tmp/build -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-cmake --build .tmp/build
+cmake --build .tmp/build --parallel 4
 ctest --test-dir .tmp/build --output-on-failure
 ```
 
-## Development targets
+Or run the project helper:
 
-- Primary development platform: Debian 13 (Trixie), Qt 6.
-- Plasma 6 integration is optional.
-- X11 is the initial desktop integration validation target; Wayland behavior requires separate validation.
-- The core application must not depend on systemd.
+```sh
+bash tools/ci/check.sh
+```
 
-See [`.ai/README.md`](.ai/README.md) for project instructions and [`.ai/ARCHITECTURE.md`](.ai/ARCHITECTURE.md) for architecture and open technical questions.
+## Configuration
+
+Profiles are stored in `${XDG_CONFIG_HOME:-~/.config}/qaketerm/profiles.ini`. The profile editor is available from the toolbar and the Profiles menu. A profile describes how a new terminal is started; it does not store or replay a previous command.
+
+## Project documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Terminal profiles and appearance](docs/TERMINAL_PROFILES.md)
+- [Session recovery](docs/SESSION_RECOVERY.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Project context](.ai/PROJECT_CONTEXT.md)
 
 ## License
 
-QakeTerm is released under the WTFPL, version 2. See [LICENSE](LICENSE).
+QakeTerm's own source code is released under the WTFPL, version 2. See [LICENSE](LICENSE). QTermWidget is a separate third-party dependency distributed under its own GPL-2.0-or-later licensing; it is not vendored in this repository.

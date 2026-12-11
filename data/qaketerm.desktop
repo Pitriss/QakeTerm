@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=QakeTerm
+Comment=Standalone Qt 6 terminal manager
+Exec=qaketerm
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupNotify=true

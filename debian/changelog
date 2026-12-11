@@ -1,0 +1,6 @@
+qaketerm (0.1.0-1) UNRELEASED; urgency=medium
+
+  * Initial standalone Qt 6 and QTermWidget application skeleton.
+  * Add editable terminal profiles and tab placement selection.
+
+ -- Pitriss <5106460+Pitriss@users.noreply.github.com>  Wed, 09 Dec 2026 13:46:00 +0100

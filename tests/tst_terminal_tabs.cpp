@@ -1,0 +1,289 @@
+#include "TerminalTabWidget.h"
+
+#include <QAction>
+#include <QAbstractButton>
+#include <QImage>
+#include <QKeySequence>
+#include <QLineEdit>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QProxyStyle>
+#include <QSignalSpy>
+#include <QTabBar>
+#include <QWidget>
+#include <QtTest>
+
+class FixedCloseMetricStyle final : public QProxyStyle
+{
+public:
+    mutable int closeIndicatorDraws = 0;
+
+    void drawPrimitive(PrimitiveElement element, const QStyleOption *option,
+                       QPainter *painter, const QWidget *widget) const override
+    {
+        if (element == PE_IndicatorTabClose) {
+            ++closeIndicatorDraws;
+        }
+        QProxyStyle::drawPrimitive(element, option, painter, widget);
+    }
+
+    int pixelMetric(PixelMetric metric, const QStyleOption *option,
+                    const QWidget *widget) const override
+    {
+        if (metric == PM_TabCloseIndicatorWidth) {
+            return 24;
+        }
+        if (metric == PM_TabCloseIndicatorHeight) {
+            return 20;
+        }
+        return QProxyStyle::pixelMetric(metric, option, widget);
+    }
+};
+
+static QAbstractButton *closeButtonForTab(QTabBar *bar, int index)
+{
+    const auto buttons = bar->findChildren<QAbstractButton *>();
+    for (QAbstractButton *button : buttons) {
+        if (button->property("qaketermCloseButton").toBool()
+            && button->property("qaketermTabIndex").toInt() == index) {
+            return button;
+        }
+    }
+    return nullptr;
+}
+
+class TerminalTabWidgetTests final : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void ctrlTabNavigationWorksFromChildWidgets()
+    {
+        TerminalTabWidget tabs;
+        auto *firstPage = new QWidget;
+        auto *secondPage = new QWidget;
+        auto *thirdPage = new QWidget;
+        auto *firstInput = new QLineEdit(firstPage);
+        auto *secondInput = new QLineEdit(secondPage);
+        auto *thirdInput = new QLineEdit(thirdPage);
+        tabs.addTab(firstPage, QStringLiteral("First"));
+        tabs.addTab(secondPage, QStringLiteral("Second"));
+        tabs.addTab(thirdPage, QStringLiteral("Third"));
+        tabs.resize(640, 360);
+        tabs.show();
+        tabs.activateWindow();
+
+        QAction *nextAction = tabs.findChild<QAction *>(QStringLiteral("nextTabAction"));
+        QAction *previousAction = tabs.findChild<QAction *>(QStringLiteral("previousTabAction"));
+        QVERIFY(nextAction);
+        QVERIFY(previousAction);
+        QCOMPARE(nextAction->shortcut(), QKeySequence(QStringLiteral("Ctrl+Tab")));
+        QCOMPARE(previousAction->shortcut(), QKeySequence(QStringLiteral("Ctrl+Shift+Tab")));
+        QCOMPARE(nextAction->shortcutContext(), Qt::WindowShortcut);
+        QCOMPARE(previousAction->shortcutContext(), Qt::WindowShortcut);
+
+        firstInput->setFocus();
+        QTRY_VERIFY(firstInput->hasFocus());
+        QTest::keyClick(firstInput, Qt::Key_Tab, Qt::ControlModifier);
+        QTRY_COMPARE(tabs.currentIndex(), 1);
+
+        secondInput->setFocus();
+        QTRY_VERIFY(secondInput->hasFocus());
+        QTest::keyClick(secondInput, Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(tabs.currentIndex(), 0);
+
+        firstInput->setFocus();
+        QTRY_VERIFY(firstInput->hasFocus());
+        QTest::keyClick(firstInput, Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(tabs.currentIndex(), 2);
+
+        thirdInput->setFocus();
+        QTRY_VERIFY(thirdInput->hasFocus());
+        QTest::keyClick(thirdInput, Qt::Key_Tab, Qt::ControlModifier);
+        QTRY_COMPARE(tabs.currentIndex(), 0);
+    }
+
+    void middleClickEmitsClickedTabIndex()
+    {
+        TerminalTabWidget tabs;
+        tabs.addTab(new QWidget, QStringLiteral("First"));
+        tabs.addTab(new QWidget, QStringLiteral("Second"));
+        tabs.resize(480, 240);
+        tabs.show();
+
+        QTabBar *bar = tabs.nativeTabBar();
+        QVERIFY(bar);
+        QTRY_VERIFY(bar->isVisible());
+
+        QSignalSpy spy(&tabs, &QTabWidget::tabCloseRequested);
+        QVERIFY(spy.isValid());
+        const QList<QTabWidget::TabPosition> positions = {
+            QTabWidget::West, QTabWidget::South, QTabWidget::East,
+        };
+        for (int i = 0; i < positions.size(); ++i) {
+            tabs.setTabPosition(positions.at(i));
+            QCoreApplication::processEvents();
+            const QRect secondTab = bar->tabRect(1);
+            QVERIFY(secondTab.isValid());
+            QTest::mouseClick(bar, Qt::MiddleButton, Qt::NoModifier, secondTab.center());
+            QCOMPARE(spy.count(), i + 1);
+            QCOMPARE(spy.at(i).at(0).toInt(), 1);
+        }
+    }
+
+    void nativeCloseButtonModesKeepGeometryAndMiddleClickWorking()
+    {
+        using CloseMode = TerminalTabWidget::CloseButtonMode;
+        TerminalTabWidget tabs;
+        tabs.setDocumentMode(true);
+        tabs.setMovable(true);
+        tabs.addTab(new QWidget, QStringLiteral("Development"));
+        tabs.addTab(new QWidget, QStringLiteral("SSH server"));
+        tabs.addTab(new QWidget, QStringLiteral("Shell"));
+        tabs.resize(1000, 620);
+        tabs.show();
+        QTabBar *bar = tabs.nativeTabBar();
+        QTRY_VERIFY(bar->isVisible());
+        QCOMPARE(tabs.closeButtonMode(), CloseMode::OnHover);
+        QSignalSpy spy(&tabs, &QTabWidget::tabCloseRequested);
+        QVERIFY(spy.isValid());
+
+        const auto movePointer = [bar](const QPoint &position) {
+            QMouseEvent move(QEvent::MouseMove, QPointF(position),
+                QPointF(bar->mapToGlobal(position)), Qt::NoButton,
+                Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(bar, &move);
+            QCoreApplication::processEvents();
+        };
+
+        for (const auto position : {QTabWidget::West, QTabWidget::South, QTabWidget::East}) {
+            tabs.setTabPosition(position);
+            tabs.setCloseButtonMode(CloseMode::Always);
+            QCoreApplication::processEvents();
+
+            QList<QRect> tabRects;
+            QList<QRect> buttonRects;
+            for (int i = 0; i < tabs.count(); ++i) {
+                QAbstractButton *button = closeButtonForTab(bar, i);
+                QVERIFY(button);
+                QVERIFY(bar->tabRect(i).contains(button->geometry()));
+                tabRects.append(bar->tabRect(i));
+                buttonRects.append(button->geometry());
+            }
+
+            for (const auto mode : {CloseMode::Hidden, CloseMode::OnHover, CloseMode::Always}) {
+                tabs.setCloseButtonMode(mode);
+                QCOMPARE(tabs.closeButtonMode(), mode);
+                for (int hovered : {0, 2, 1}) {
+                    tabs.setCurrentIndex((hovered + 1) % tabs.count());
+                    movePointer(bar->tabRect(hovered).center());
+                    for (int i = 0; i < tabs.count(); ++i) {
+                        QAbstractButton *button = closeButtonForTab(bar, i);
+                        QVERIFY(button);
+                        const bool expected = mode == CloseMode::Always
+                            || (mode == CloseMode::OnHover && i == hovered);
+                        QCOMPARE(button->isVisible(), expected);
+                        QCOMPARE(bar->tabRect(i), tabRects.at(i));
+                        QCOMPARE(button->geometry(), buttonRects.at(i));
+                    }
+                }
+
+                QEvent leave(QEvent::Leave);
+                QCoreApplication::sendEvent(bar, &leave);
+                QCoreApplication::processEvents();
+                for (int i = 0; i < tabs.count(); ++i) {
+                    QAbstractButton *button = closeButtonForTab(bar, i);
+                    QVERIFY(button);
+                    QCOMPARE(button->isVisible(), mode == CloseMode::Always);
+                }
+
+                spy.clear();
+                QTest::mouseClick(bar, Qt::MiddleButton, Qt::NoModifier,
+                                  bar->tabRect(1).center());
+                QCOMPARE(spy.count(), 1);
+                QCOMPARE(spy.takeFirst().at(0).toInt(), 1);
+
+                QAbstractButton *button = closeButtonForTab(bar, 1);
+                QVERIFY(button);
+                if (mode == CloseMode::Hidden) {
+                    QTest::mouseClick(bar, Qt::MiddleButton, Qt::NoModifier,
+                                      button->geometry().center());
+                } else {
+                    movePointer(bar->tabRect(1).center());
+                    QVERIFY(button->isVisible());
+                    QTest::mouseClick(button, Qt::MiddleButton, Qt::NoModifier,
+                                      button->rect().center());
+                }
+                QCOMPARE(spy.count(), 1);
+                QCOMPARE(spy.takeFirst().at(0).toInt(), 1);
+            }
+        }
+
+        tabs.setCloseButtonMode(CloseMode::Always);
+        QAbstractButton *firstButton = closeButtonForTab(bar, 0);
+        QVERIFY(firstButton);
+        bar->moveTab(0, 2);
+        QCoreApplication::processEvents();
+        QCOMPARE(closeButtonForTab(bar, 2), firstButton);
+        QTest::mouseClick(firstButton, Qt::LeftButton, Qt::NoModifier,
+                          firstButton->rect().center());
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.takeFirst().at(0).toInt(), 2);
+        tabs.removeTab(2);
+        tabs.addTab(new QWidget, QStringLiteral("New"));
+        QAbstractButton *newButton = closeButtonForTab(bar, 2);
+        QVERIFY(newButton);
+        QVERIFY(newButton->isVisible());
+    }
+
+    void nativeTabMovementKeepsPageAssociation()
+    {
+        TerminalTabWidget tabs;
+        QWidget *firstPage = new QWidget;
+        QWidget *secondPage = new QWidget;
+        QWidget *thirdPage = new QWidget;
+        tabs.addTab(firstPage, QStringLiteral("First"));
+        tabs.addTab(secondPage, QStringLiteral("Second"));
+        tabs.addTab(thirdPage, QStringLiteral("Third"));
+        tabs.setMovable(true);
+
+        QSignalSpy movedSpy(tabs.nativeTabBar(), &QTabBar::tabMoved);
+        QVERIFY(movedSpy.isValid());
+        tabs.nativeTabBar()->moveTab(0, 2);
+
+        QCOMPARE(movedSpy.count(), 1);
+        QCOMPARE(tabs.tabText(0), QStringLiteral("Second"));
+        QCOMPARE(tabs.tabText(1), QStringLiteral("Third"));
+        QCOMPARE(tabs.tabText(2), QStringLiteral("First"));
+        QCOMPARE(tabs.widget(0), secondPage);
+        QCOMPARE(tabs.widget(1), thirdPage);
+        QCOMPARE(tabs.widget(2), firstPage);
+    }
+
+    void closeButtonUsesActiveStyleMetrics()
+    {
+        FixedCloseMetricStyle customStyle;
+        TerminalTabWidget tabs;
+        tabs.nativeTabBar()->setStyle(&customStyle);
+        tabs.addTab(new QWidget, QStringLiteral("Default"));
+        tabs.setCloseButtonMode(TerminalTabWidget::CloseButtonMode::Always);
+        tabs.resize(640, 360);
+        tabs.show();
+        QCoreApplication::processEvents();
+
+        QAbstractButton *button = closeButtonForTab(tabs.nativeTabBar(), 0);
+        QVERIFY(button);
+        QCOMPARE(button->sizeHint(), QSize(24, 20));
+        QCOMPARE(button->size(), QSize(24, 20));
+        QVERIFY(tabs.nativeTabBar()->tabRect(0).contains(button->geometry()));
+
+        QImage image(tabs.nativeTabBar()->size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        tabs.nativeTabBar()->render(&image);
+        QVERIFY(customStyle.closeIndicatorDraws > 0);
+    }
+};
+
+QTEST_MAIN(TerminalTabWidgetTests)
+
+#include "tst_terminal_tabs.moc"

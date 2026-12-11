@@ -1,0 +1,38 @@
+# Bridge-managed volatile work areas (also excluded in .git/info/exclude)
+/.tmp/
+/.log/
+/.patches/
+
+# CMake build output
+/build/
+/build-*/
+/obj-*/
+/cmake-build-*/
+/CMakeFiles/
+/CMakeCache.txt
+/cmake_install.cmake
+/CTestTestfile.cmake
+/Makefile
+
+# Compiler output
+*.o
+*.a
+*.so
+*.so.*
+
+# Qt Creator and IDE files
+*.user
+*.pro.user
+.idea/
+.vscode/
+
+# Debian build artifacts
+/debian/.debhelper/
+/debian/debhelper-build-stamp
+/debian/.debhelper-build-stamp
+/debian/files
+/debian/*.substvars
+/debian/qaketerm/
+/*.deb
+/*.buildinfo
+/*.changes

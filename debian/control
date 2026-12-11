@@ -1,0 +1,21 @@
+Source: qaketerm
+Section: utils
+Priority: optional
+Maintainer: Pitriss <5106460+Pitriss@users.noreply.github.com>
+Build-Depends:
+ debhelper-compat (= 13),
+ cmake,
+ qt6-base-dev,
+ libqtermwidget-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/Pitriss/QakeTerm
+
+Package: qaketerm
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends}
+Description: standalone Qt 6 terminal manager
+ QakeTerm is a standalone Qt 6 terminal manager using QTermWidget and
+ configurable terminal profiles.

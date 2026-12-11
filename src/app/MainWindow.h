@@ -1,0 +1,88 @@
+#pragma once
+
+#include "../config/ProfileStore.h"
+#include "TerminalTabWidget.h"
+#include "TerminalButtonPanel.h"
+#include "MultilinePasteConfirmationFilter.h"
+#include "../config/TabTitleSettings.h"
+
+#include <QMainWindow>
+#include <QList>
+#include <QHash>
+#include <QTabWidget>
+
+class QAction;
+class QActionGroup;
+class QComboBox;
+class QEvent;
+class QMenu;
+class QSplitter;
+class QPoint;
+class QWidget;
+class QTermWidget;
+class QTimer;
+
+class MainWindow final : public QMainWindow
+{
+    Q_OBJECT
+
+public:
+    explicit MainWindow(QWidget *parent = nullptr);
+
+protected:
+    void changeEvent(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+private slots:
+    void openNewTerminal();
+    void closeTerminal(int index);
+    void manageProfiles();
+    void setTabPositionFromAction(QAction *action);
+    void setLeftTabLayoutFromAction(QAction *action);
+    void setTabCloseButtonModeFromAction(QAction *action);
+    void setConfirmMultilinePasteEnabled(bool enabled);
+    void editTerminalPadding();
+    void editTabTitleSettings();
+    void renameCurrentTab();
+
+private:
+    void populateProfileSelector();
+    TerminalProfile selectedProfile() const;
+    void restoreUiSettings();
+    void setTerminalPadding(int padding);
+    void saveTabPosition(QTabWidget::TabPosition position);
+    void saveLeftTabLayout(bool horizontal);
+    void updateLeftTabTextActions();
+    void applyTabPresentation();
+    void saveLeftPanelWidth(int width);
+    void showTabContextMenu(int index, const QPoint &globalPosition);
+    void applyProfileToTab(int index, const QString &profileId);
+    void renameTab(int index);
+    void useAutomaticTabTitle(int index);
+    void updateTerminalTitle(QTermWidget *terminal, QWidget *page);
+    void refreshTerminalTitles();
+    TerminalTitleData collectTerminalTitleData(QTermWidget *terminal,
+                                               const TerminalProfile &profile) const;
+
+    ProfileStore profileStore_;
+    QList<TerminalProfile> profiles_;
+    TerminalTabWidget *tabs_ = nullptr;
+    TerminalButtonPanel *leftButtonPanel_ = nullptr;
+    QSplitter *splitter_ = nullptr;
+    QComboBox *profileSelector_ = nullptr;
+    QActionGroup *tabPositionActions_ = nullptr;
+    QActionGroup *leftTabTextActions_ = nullptr;
+    QMenu *leftTabTextMenu_ = nullptr;
+    QActionGroup *tabCloseButtonActions_ = nullptr;
+    QAction *confirmMultilinePasteAction_ = nullptr;
+    MultilinePasteConfirmationFilter *multilinePasteConfirmationFilter_ = nullptr;
+    int terminalPadding_ = 6;
+    int leftPanelWidth_ = 210;
+    bool leftHorizontalButtons_ = false;
+    bool confirmMultilinePaste_ = true;
+    QHash<QWidget *, QString> manualTabTitles_;
+    QHash<QWidget *, QString> fallbackTabTitles_;
+    QHash<QWidget *, TerminalProfile> terminalProfiles_;
+    TabTitleSettings globalTabTitleSettings_;
+    QTimer *titleRefreshTimer_ = nullptr;
+};

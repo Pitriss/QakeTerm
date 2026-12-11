@@ -1,0 +1,52 @@
+add_executable(qaketerm
+    main.cpp
+    app/MainWindow.cpp
+    app/MainWindow.h
+    app/MultilinePasteConfirmationFilter.cpp
+    app/MultilinePasteConfirmationFilter.h
+    app/TerminalPage.cpp
+    app/TerminalPage.h
+    app/ColorSchemePreview.cpp
+    app/ColorSchemePreview.h
+    app/TerminalTabWidget.cpp
+    app/TerminalTabWidget.h
+    app/TerminalButtonPanel.cpp
+    app/TerminalButtonPanel.h
+    app/ProfileDialog.cpp
+    app/ProfileDialog.h
+    app/TabTitleSettingsWidget.cpp
+    app/TabTitleSettingsWidget.h
+    config/ColorSchemeCatalog.cpp
+    config/ColorSchemeCatalog.h
+    config/TerminalProfile.cpp
+    config/TerminalProfile.h
+    config/TabTitleSettings.cpp
+    config/TabTitleSettings.h
+    config/ProfileStore.cpp
+    config/ProfileStore.h
+    terminal/TerminalWidgetFactory.cpp
+    terminal/TerminalWidgetFactory.h
+    terminal/ShellIntegration.cpp
+    terminal/ShellIntegration.h
+)
+
+target_include_directories(qaketerm
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+target_link_libraries(qaketerm
+    PRIVATE
+        Qt6::Widgets
+        qtermwidget6
+)
+
+target_compile_definitions(qaketerm
+    PRIVATE
+        QAKETERM_VERSION="${PROJECT_VERSION}"
+)
+
+install(
+    TARGETS qaketerm
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)

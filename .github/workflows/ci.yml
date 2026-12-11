@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debian-13:
+    name: Debian 13 / Qt 6 / QTermWidget
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build and test in Debian 13
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/workspace" -w /workspace debian:trixie sh -ec '
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential cmake qt6-base-dev libqtermwidget-dev
+            cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+            cmake --build build/ci --parallel 2
+            ctest --test-dir build/ci --output-on-failure
+          '

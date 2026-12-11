@@ -1,0 +1,186 @@
+#include "TerminalWidgetFactory.h"
+#include "ShellIntegration.h"
+#include "../config/ColorSchemeCatalog.h"
+
+#include <QApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QImageReader>
+#include <QFont>
+#include <QPalette>
+#include <QProcessEnvironment>
+#include <utility>
+#include <qtermwidget.h>
+
+QTermWidget *TerminalWidgetFactory::create(const TerminalProfile &profile,
+                                           QWidget *parent,
+                                           QString *error)
+{
+    QString validationError;
+    if (!profile.isValid(&validationError)) {
+        if (error) {
+            *error = validationError;
+        }
+        return nullptr;
+    }
+
+    auto *terminal = new QTermWidget(0, parent);
+    terminal->setShellProgram(profile.shellProgram);
+    terminal->setProperty("qaketermLaunchShellProgram", profile.shellProgram);
+    terminal->setArgs(profile.arguments);
+    const QString launchWorkingDirectory = profile.workingDirectory.isEmpty()
+        ? QDir::homePath() : profile.workingDirectory;
+    terminal->setWorkingDirectory(launchWorkingDirectory);
+    terminal->setProperty("qaketermLaunchWorkingDirectory", launchWorkingDirectory);
+
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    for (const QString &entry : profile.environment) {
+        const qsizetype separator = entry.indexOf(QLatin1Char('='));
+        if (separator > 0) {
+            environment.insert(entry.left(separator), entry.mid(separator + 1));
+        }
+    }
+    environment = ShellIntegration::withAutomaticBashTitle(profile.shellProgram,
+                                                             std::move(environment));
+    terminal->setEnvironment(environment.toStringList());
+
+    QString profileError;
+    if (!applyRuntimeProfile(terminal, profile,
+                             parent ? parent->palette() : QApplication::palette(),
+                             &profileError)) {
+        if (error) {
+            *error = profileError;
+        }
+        delete terminal;
+        return nullptr;
+    }
+    return terminal;
+}
+
+bool TerminalWidgetFactory::applyRuntimeProfile(QTermWidget *terminal,
+                                                 const TerminalProfile &profile,
+                                                 const QPalette &palette,
+                                                 QString *error)
+{
+    if (error) {
+        error->clear();
+    }
+    if (!terminal) {
+        if (error) {
+            *error = QStringLiteral("No terminal widget was provided.");
+        }
+        return false;
+    }
+
+    QString validationError;
+    if (!profile.isValid(&validationError)) {
+        if (error) {
+            *error = validationError;
+        }
+        return false;
+    }
+
+    ColorSchemeCatalog::initialize();
+    terminal->setProperty("qaketermThemeError", QString());
+    terminal->setProperty("qaketermSystemTheme", false);
+    terminal->setProperty("qaketermSystemThemePath", QString());
+    terminal->setProperty("qaketermSystemThemeBackground", QString());
+
+    if (profile.colorScheme.isEmpty()) {
+        terminal->setProperty("qaketermSystemTheme", true);
+        QString themeError;
+        if (!applySystemTheme(terminal, palette, &themeError)) {
+            terminal->setProperty("qaketermThemeError", themeError);
+        }
+    } else {
+        // Passing the explicit QTermWidget-default reference asks QTermWidget
+        // to restore its built-in default scheme after a previous custom one.
+        terminal->setColorScheme(profile.colorScheme);
+    }
+    terminal->setProperty("qaketermColorSchemeReference", profile.colorScheme);
+
+    QFont font(profile.fontFamily.isEmpty() ? QStringLiteral("Monospace")
+                                            : profile.fontFamily);
+    font.setPointSize(profile.fontPointSize);
+    terminal->setTerminalFont(font);
+    terminal->setHistorySize(profile.historyLines);
+
+    terminal->setTerminalBackgroundMode(static_cast<int>(profile.backgroundImageMode));
+    terminal->setTerminalBackgroundImage(QString());
+    terminal->setProperty("qaketermBackgroundImagePath", QString());
+    terminal->setProperty("qaketermBackgroundImageError", QString());
+    terminal->setProperty("qaketermBackgroundImageSource", QString());
+
+    // An explicit profile image always wins. Otherwise, honor the optional
+    // Wallpaper= entry in a selected Konsole/QTermWidget .colorscheme file.
+    QString backgroundImagePath = profile.backgroundImagePath.trimmed();
+    QString backgroundImageError;
+    QString backgroundImageSource;
+    if (!backgroundImagePath.isEmpty()) {
+        backgroundImageSource = QStringLiteral("profile");
+    } else if (!profile.colorScheme.isEmpty()) {
+        ColorSchemePreviewData schemePreview;
+        if (ColorSchemeCatalog::previewForReference(profile.colorScheme,
+                                                     &schemePreview, nullptr)) {
+            backgroundImagePath = schemePreview.wallpaperPath;
+            backgroundImageError = schemePreview.wallpaperError;
+            if (!backgroundImagePath.isEmpty()) {
+                backgroundImageSource = QStringLiteral("color-scheme");
+            }
+        }
+    }
+
+    if (!backgroundImagePath.isEmpty()) {
+        QImageReader imageReader(backgroundImagePath);
+        if (imageReader.canRead()) {
+            terminal->setTerminalBackgroundImage(backgroundImagePath);
+            terminal->setProperty("qaketermBackgroundImagePath", backgroundImagePath);
+            terminal->setProperty("qaketermBackgroundImageSource", backgroundImageSource);
+        } else {
+            backgroundImageError = QStringLiteral("Background image '%1' is unavailable: %2")
+                .arg(backgroundImagePath, imageReader.errorString());
+        }
+    }
+    terminal->setProperty("qaketermBackgroundImageError", backgroundImageError);
+    return true;
+}
+
+bool TerminalWidgetFactory::applySystemTheme(QTermWidget *terminal,
+                                              const QPalette &palette,
+                                              QString *error)
+{
+    if (!terminal) {
+        if (error) {
+            *error = QStringLiteral("No terminal widget was provided.");
+        }
+        return false;
+    }
+
+    const QString schemePath = ColorSchemeCatalog::systemThemeSchemePath(palette, error);
+    if (schemePath.isEmpty()) {
+        return false;
+    }
+
+    ColorSchemePreviewData preview;
+    if (!ColorSchemeCatalog::readPreview(schemePath, &preview, error)) {
+        return false;
+    }
+
+    // Keep the outer QTermWidget surface on the active application palette;
+    // setColorScheme() applies the matching foreground/background table to
+    // QTermWidget's internal terminal display.
+    terminal->setPalette(palette);
+    terminal->setColorScheme(schemePath);
+    const QString schemeName = QFileInfo(schemePath).completeBaseName();
+    if (!QTermWidget::availableColorSchemes().contains(schemeName)) {
+        if (error) {
+            *error = QStringLiteral("QTermWidget did not register the generated system color scheme.");
+        }
+        return false;
+    }
+    terminal->setProperty("qaketermSystemTheme", true);
+    terminal->setProperty("qaketermSystemThemePath", schemePath);
+    terminal->setProperty("qaketermSystemThemeBackground",
+                           preview.background.name(QColor::HexRgb));
+    return true;
+}
