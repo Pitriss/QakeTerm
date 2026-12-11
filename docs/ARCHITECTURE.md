@@ -46,23 +46,25 @@ takes precedence over the application palette.
 
 ## Tab presentation and shell titles
 
-The native QTabBar remains responsible for bottom, right and vertical-left tab
-layouts. Horizontal-left labels use a separate scrollable button panel beside
-the QTabWidget, separated by a user-resizable QSplitter. This avoids applying
-vertical QTabBar geometry to horizontal rows. Button rows use QToolButton and
+The native QTabBar remains responsible for bottom tabs and vertical side tabs.
+Horizontal labels on either side use the same scrollable button panel beside the
+QTabWidget, separated by a user-resizable QSplitter. The splitter order is
+reversed when the panel is placed on the right. This avoids applying vertical
+QTabBar geometry to horizontal rows. Button rows use QToolButton and
 style-derived close-button metrics; their size follows the active style and
-available panel width. The splitter width is persisted in the UI settings.
+available panel width. The panel width is shared between both sides and
+persisted in the UI settings.
 
 Both tab presentations reorder the same QTabWidget collection. The native
 QTabBar emits `tabMoved`, which QTabWidget uses to move the associated page in
-its stack. The horizontal-left panel maps a dropped source and target to their
+its stack. The horizontal side panel maps a dropped source and target to their
 page widgets, then requests the native tab-bar move after the Drop event has
 finished. This keeps page identity and running terminal state attached to the
 tab while the panel follows the resulting `tabMoved` signal. Window-scoped
 `Ctrl+T`, `Ctrl+Tab` and `Ctrl+Shift+Tab` actions create and cycle tabs even
-when focus is inside a terminal widget or the sibling horizontal-left button
-panel. The close-tab shortcut remains `Ctrl+Shift+W` so terminal `Ctrl+W`
-word-erasure behavior is not intercepted.
+when focus is inside a terminal widget or the sibling side-button panel. The
+close-tab shortcut remains `Ctrl+Shift+W` so terminal `Ctrl+W` word-erasure
+behavior is not intercepted.
 
 Tab titles are formatted by a separate configuration model. Global settings
 choose the source (working directory plus foreground process/shell, OSC title,
@@ -73,7 +75,7 @@ directory are read from Linux `/proc`. Bash profiles append an OSC 0 title
 emitter to the inherited PROMPT_COMMAND, preserving existing commands and the
 previous command status. Other shells may emit OSC 0/1/2 titles themselves.
 Manual titles override automatic updates until the user selects the automatic
-title action. The left horizontal panel's close button is a child of its main
+title action. The horizontal side panel's close button is a child of its main
 QToolButton, so the label and close control share one themed button surface.
 
 ## Terminal color palette

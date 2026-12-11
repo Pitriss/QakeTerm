@@ -10,7 +10,7 @@
 6. Persistent PTY/session runtime and verified GUI crash recovery.
 
 The current baseline implements profile-driven QTermWidget terminals, tab placement,
-left horizontal button-panel navigation, profile background images and automatic
+horizontal side-button-panel navigation on both edges, profile background images and automatic
 shell-title display. Persistent PTY ownership, crash recovery, tab lock/EOF
 protection and read-only mode remain P0 work.
 

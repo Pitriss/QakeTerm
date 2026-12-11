@@ -16,8 +16,8 @@ QakeTerm is a standalone Qt 6 terminal application inspired by Yakuake. The goal
 - Terminal profiles define shell executable, arguments, working directory, environment overrides, font, color scheme, optional QTermWidget background image/mode and scrollback.
 - Existing tabs can switch profile in place for color scheme, background image, font and scrollback. Shell, arguments, initial working directory and environment remain tied to the running process and are applied only to newly created terminals.
 - Every visible application element should follow the active Qt style and palette. Avoid forced stylesheets, hard-coded UI colors, frame reliefs and border widths. Terminal pages use a style-aware frame; the terminal's System theme maps the active widget palette, while an explicit terminal scheme takes precedence.
-- Tab navigation supports left, bottom or right placement. Horizontal-left navigation uses a separate resizable QToolButton panel; vertical-left, bottom and right use the native QTabBar.
-- Tabs can be reordered through drag and drop in both the native QTabBar and horizontal-left button panel. `Ctrl+T` creates a tab; `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle tabs across the active application window, including when a terminal widget has focus.
+- Tab navigation supports left, bottom or right placement. Horizontal navigation on either side uses the same resizable QToolButton panel, which moves to the selected side; vertical side tabs and bottom tabs use the native QTabBar.
+- Tabs can be reordered through drag and drop in both the native QTabBar and horizontal side-button panel. `Ctrl+T` creates a tab; `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle tabs across the active application window, including when a terminal widget has focus.
 - Multiline paste confirmation is enabled by default. Its dialog offers a persistent **Do not ask again** option; confirmation can be re-enabled from Settings and applies to all existing and new terminals.
 - Current tab behavior includes configurable global/profile-specific title sources, Linux foreground-process and working-directory discovery, OSC titles, selectable tooltip fields, and session-local manual rename (F2, double-click and context menu). Persistent tab rename, lock against every close path including Ctrl+D/EOF, and a separate read-only mode remain planned.
 - Planned crash recovery requires a PTY/session runtime independent of the GUI. No command may be automatically replayed after a crash or reboot.
@@ -26,7 +26,7 @@ QakeTerm is a standalone Qt 6 terminal application inspired by Yakuake. The goal
 
 ## Current implementation status
 
-The current baseline includes a QTermWidget-based terminal window, profile storage/editor, tab creation, tab placement, a resizable horizontal-left button panel, Bash OSC title integration, manual tab titles, profile-based terminal background images, runtime profile switching for existing tabs, tab reordering/navigation, and configurable multiline-paste confirmation. Persistent PTY ownership, crash recovery, tab lock/EOF protection, read-only mode, resource monitoring and Plasma D-Bus integration are still not implemented. Do not claim those features until implemented and tested.
+The current baseline includes a QTermWidget-based terminal window, profile storage/editor, tab creation, tab placement, a resizable horizontal side-button panel on either edge, Bash OSC title integration, manual tab titles, profile-based terminal background images, runtime profile switching for existing tabs, tab reordering/navigation, and configurable multiline-paste confirmation. Persistent PTY ownership, crash recovery, tab lock/EOF protection, read-only mode, resource monitoring and Plasma D-Bus integration are still not implemented. Do not claim those features until implemented and tested.
 
 ## Priority order
 

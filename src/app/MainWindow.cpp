@@ -83,27 +83,32 @@ MainWindow::MainWindow(QWidget *parent)
 
     splitter_ = new QSplitter(Qt::Horizontal, this);
     splitter_->setChildrenCollapsible(false);
-    leftButtonPanel_ = new TerminalButtonPanel(splitter_);
+    sideButtonPanel_ = new TerminalButtonPanel(splitter_);
     tabs_ = new TerminalTabWidget(splitter_);
     tabs_->setDocumentMode(true);
     tabs_->setMovable(true);
-    splitter_->addWidget(leftButtonPanel_);
+    splitter_->addWidget(sideButtonPanel_);
     splitter_->addWidget(tabs_);
     splitter_->setStretchFactor(0, 0);
     splitter_->setStretchFactor(1, 1);
-    leftButtonPanel_->hide();
+    sideButtonPanel_->hide();
     setCentralWidget(splitter_);
-    leftButtonPanel_->setTabWidget(tabs_);
+    sideButtonPanel_->setTabWidget(tabs_);
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTerminal);
-    connect(leftButtonPanel_, &TerminalButtonPanel::closeTabRequested,
+    connect(sideButtonPanel_, &TerminalButtonPanel::closeTabRequested,
             this, &MainWindow::closeTerminal);
-    connect(leftButtonPanel_, &TerminalButtonPanel::renameTabRequested,
+    connect(sideButtonPanel_, &TerminalButtonPanel::renameTabRequested,
             this, &MainWindow::renameTab);
-    connect(leftButtonPanel_, &TerminalButtonPanel::contextMenuRequested,
+    connect(sideButtonPanel_, &TerminalButtonPanel::contextMenuRequested,
             this, &MainWindow::showTabContextMenu);
-    connect(splitter_, &QSplitter::splitterMoved, this, [this](int position, int) {
-        if (leftButtonPanel_->isVisible()) {
-            saveLeftPanelWidth(position);
+    connect(splitter_, &QSplitter::splitterMoved, this, [this](int, int) {
+        if (!sideButtonPanel_->isVisible()) {
+            return;
+        }
+        const int panelIndex = splitter_->indexOf(sideButtonPanel_);
+        const QList<int> sizes = splitter_->sizes();
+        if (panelIndex >= 0 && panelIndex < sizes.size()) {
+            saveSidePanelWidth(sizes.at(panelIndex));
         }
     });
     tabs_->nativeTabBar()->installEventFilter(this);
@@ -162,19 +167,19 @@ MainWindow::MainWindow(QWidget *parent)
     connect(tabPositionActions_, &QActionGroup::triggered,
             this, &MainWindow::setTabPositionFromAction);
 
-    leftTabTextMenu_ = viewMenu->addMenu(tr("Left tab layout"));
-    leftTabTextActions_ = new QActionGroup(this);
-    leftTabTextActions_->setExclusive(true);
-    QAction *verticalTextAction = leftTabTextMenu_->addAction(tr("Vertical tabs"));
+    sideTabTextMenu_ = viewMenu->addMenu(tr("Side tab layout"));
+    sideTabTextActions_ = new QActionGroup(this);
+    sideTabTextActions_->setExclusive(true);
+    QAction *verticalTextAction = sideTabTextMenu_->addAction(tr("Vertical tabs"));
     verticalTextAction->setCheckable(true);
     verticalTextAction->setData(false);
-    leftTabTextActions_->addAction(verticalTextAction);
-    QAction *horizontalTextAction = leftTabTextMenu_->addAction(tr("Horizontal buttons"));
+    sideTabTextActions_->addAction(verticalTextAction);
+    QAction *horizontalTextAction = sideTabTextMenu_->addAction(tr("Horizontal buttons"));
     horizontalTextAction->setCheckable(true);
     horizontalTextAction->setData(true);
-    leftTabTextActions_->addAction(horizontalTextAction);
-    connect(leftTabTextActions_, &QActionGroup::triggered,
-            this, &MainWindow::setLeftTabLayoutFromAction);
+    sideTabTextActions_->addAction(horizontalTextAction);
+    connect(sideTabTextActions_, &QActionGroup::triggered,
+            this, &MainWindow::setSideTabLayoutFromAction);
 
     auto *closeButtonsMenu = viewMenu->addMenu(tr("Tab close buttons"));
     tabCloseButtonActions_ = new QActionGroup(this);
@@ -241,7 +246,7 @@ void MainWindow::changeEvent(QEvent *event)
         return;
     }
 
-    leftButtonPanel_->refresh();
+    sideButtonPanel_->refresh();
     for (int index = 0; index < tabs_->count(); ++index) {
         auto *page = dynamic_cast<TerminalPage *>(tabs_->widget(index));
         QTermWidget *terminal = page ? page->terminal() : nullptr;
@@ -302,7 +307,7 @@ void MainWindow::openNewTerminal()
                                     .arg(profile.name, workingDirectory);
     tabs_->setTabToolTip(index, baseToolTip);
     tabs_->setCurrentIndex(index);
-    leftButtonPanel_->refresh();
+    sideButtonPanel_->refresh();
 
     connect(terminal, &QTermWidget::titleChanged, this, [this, terminal, page] {
         updateTerminalTitle(terminal, page);
@@ -341,7 +346,7 @@ void MainWindow::closeTerminal(int index)
     terminalProfiles_.remove(page);
     tabs_->removeTab(index);
     page->deleteLater();
-    leftButtonPanel_->refresh();
+    sideButtonPanel_->refresh();
 }
 
 void MainWindow::manageProfiles()
@@ -378,15 +383,15 @@ void MainWindow::setTabPositionFromAction(QAction *action)
     applyTabPresentation();
 }
 
-void MainWindow::setLeftTabLayoutFromAction(QAction *action)
+void MainWindow::setSideTabLayoutFromAction(QAction *action)
 {
     if (!action) {
         return;
     }
-    leftHorizontalButtons_ = action->data().toBool();
-    saveLeftTabLayout(leftHorizontalButtons_);
+    sideHorizontalButtons_ = action->data().toBool();
+    saveSideTabLayout(sideHorizontalButtons_);
     applyTabPresentation();
-    updateLeftTabTextActions();
+    updateSideTabTextActions();
 }
 
 void MainWindow::setTabCloseButtonModeFromAction(QAction *action)
@@ -396,7 +401,7 @@ void MainWindow::setTabCloseButtonModeFromAction(QAction *action)
     }
     const auto mode = static_cast<TerminalTabWidget::CloseButtonMode>(action->data().toInt());
     tabs_->setCloseButtonMode(mode);
-    leftButtonPanel_->setCloseButtonMode(mode);
+    sideButtonPanel_->setCloseButtonMode(mode);
     QDir().mkpath(ProfileStore::defaultConfigDirectory());
     QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
     settings.setValue(QStringLiteral("ui/tabCloseButtonMode"), static_cast<int>(mode));
@@ -472,17 +477,20 @@ void MainWindow::restoreUiSettings()
         position = QTabWidget::West;
     }
     tabs_->setTabPosition(position);
-    leftHorizontalButtons_ = settings.value(QStringLiteral("ui/leftTabTextHorizontal"), false)
-                                 .toBool();
-    leftPanelWidth_ = qMax(1, settings.value(QStringLiteral("ui/leftPanelWidth"), 210).toInt());
+    sideHorizontalButtons_ = settings.value(
+        QStringLiteral("ui/sideTabTextHorizontal"),
+        settings.value(QStringLiteral("ui/leftTabTextHorizontal"), false)).toBool();
+    sidePanelWidth_ = qMax(1, settings.value(
+        QStringLiteral("ui/sidePanelWidth"),
+        settings.value(QStringLiteral("ui/leftPanelWidth"), 210)).toInt());
 
     for (QAction *action : tabPositionActions_->actions()) {
         action->setChecked(action->data().toInt() == static_cast<int>(tabs_->tabPosition()));
     }
-    for (QAction *action : leftTabTextActions_->actions()) {
-        action->setChecked(action->data().toBool() == leftHorizontalButtons_);
+    for (QAction *action : sideTabTextActions_->actions()) {
+        action->setChecked(action->data().toBool() == sideHorizontalButtons_);
     }
-    updateLeftTabTextActions();
+    updateSideTabTextActions();
 
     using CloseMode = TerminalTabWidget::CloseButtonMode;
     bool modeOk = false;
@@ -492,7 +500,7 @@ void MainWindow::restoreUiSettings()
         && storedMode <= static_cast<int>(CloseMode::Always)
         ? static_cast<CloseMode>(storedMode) : CloseMode::OnHover;
     tabs_->setCloseButtonMode(mode);
-    leftButtonPanel_->setCloseButtonMode(mode);
+    sideButtonPanel_->setCloseButtonMode(mode);
     for (QAction *action : tabCloseButtonActions_->actions()) {
         action->setChecked(action->data().toInt() == static_cast<int>(mode));
     }
@@ -538,51 +546,78 @@ void MainWindow::saveTabPosition(QTabWidget::TabPosition position)
     settings.sync();
 }
 
-void MainWindow::saveLeftTabLayout(bool horizontal)
+void MainWindow::saveSideTabLayout(bool horizontal)
 {
     QDir().mkpath(ProfileStore::defaultConfigDirectory());
     QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
-    settings.setValue(QStringLiteral("ui/leftTabTextHorizontal"), horizontal);
+    settings.setValue(QStringLiteral("ui/sideTabTextHorizontal"), horizontal);
     settings.sync();
 }
 
-void MainWindow::updateLeftTabTextActions()
+void MainWindow::updateSideTabTextActions()
 {
-    const bool leftTabs = tabs_->tabPosition() == QTabWidget::West;
-    leftTabTextMenu_->setEnabled(leftTabs);
-    for (QAction *action : leftTabTextActions_->actions()) {
-        action->setChecked(action->data().toBool() == leftHorizontalButtons_);
+    const auto position = tabs_->tabPosition();
+    const bool sideTabs = position == QTabWidget::West || position == QTabWidget::East;
+    sideTabTextMenu_->setEnabled(sideTabs);
+    for (QAction *action : sideTabTextActions_->actions()) {
+        action->setChecked(action->data().toBool() == sideHorizontalButtons_);
     }
 }
 
 void MainWindow::applyTabPresentation()
 {
-    const bool useButtonPanel = tabs_->tabPosition() == QTabWidget::West
-        && leftHorizontalButtons_;
+    const auto position = tabs_->tabPosition();
+    const bool sideTabs = position == QTabWidget::West || position == QTabWidget::East;
+    const bool useButtonPanel = sideTabs && sideHorizontalButtons_;
     if (useButtonPanel) {
+        // Reuse the same panel on either side. The splitter order determines
+        // whether it appears before or after the tab widget.
+        if (position == QTabWidget::East) {
+            splitter_->insertWidget(0, tabs_);
+        } else {
+            splitter_->insertWidget(0, sideButtonPanel_);
+        }
+
+        const int panelIndex = splitter_->indexOf(sideButtonPanel_);
+        const int tabsIndex = splitter_->indexOf(tabs_);
+        if (panelIndex >= 0) {
+            splitter_->setStretchFactor(panelIndex, 0);
+        }
+        if (tabsIndex >= 0) {
+            splitter_->setStretchFactor(tabsIndex, 1);
+        }
+
         tabs_->nativeTabBar()->hide();
-        leftButtonPanel_->show();
-        leftButtonPanel_->setCloseButtonMode(tabs_->closeButtonMode());
-        leftButtonPanel_->refresh();
+        sideButtonPanel_->show();
+        sideButtonPanel_->setCloseButtonMode(tabs_->closeButtonMode());
+        sideButtonPanel_->refresh();
         QTimer::singleShot(0, this, [this] {
-            if (leftButtonPanel_->isVisible()) {
-                const int availableWidth = qMax(1, splitter_->width() - leftPanelWidth_);
-                splitter_->setSizes({leftPanelWidth_, availableWidth});
+            if (!sideButtonPanel_->isVisible()) {
+                return;
             }
+            const int panelIndex = splitter_->indexOf(sideButtonPanel_);
+            const int tabsIndex = splitter_->indexOf(tabs_);
+            QList<int> sizes = splitter_->sizes();
+            if (panelIndex < 0 || tabsIndex < 0 || sizes.size() != splitter_->count()) {
+                return;
+            }
+            sizes[panelIndex] = sidePanelWidth_;
+            sizes[tabsIndex] = qMax(1, splitter_->width() - sidePanelWidth_);
+            splitter_->setSizes(sizes);
         });
     } else {
-        leftButtonPanel_->hide();
+        sideButtonPanel_->hide();
         tabs_->nativeTabBar()->show();
     }
-    updateLeftTabTextActions();
+    updateSideTabTextActions();
 }
 
-void MainWindow::saveLeftPanelWidth(int width)
+void MainWindow::saveSidePanelWidth(int width)
 {
-    leftPanelWidth_ = qMax(1, width);
+    sidePanelWidth_ = qMax(1, width);
     QDir().mkpath(ProfileStore::defaultConfigDirectory());
     QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
-    settings.setValue(QStringLiteral("ui/leftPanelWidth"), leftPanelWidth_);
+    settings.setValue(QStringLiteral("ui/sidePanelWidth"), sidePanelWidth_);
     settings.sync();
 }
 
@@ -696,7 +731,7 @@ void MainWindow::renameTab(int index)
         updateTerminalTitle(terminalPage->terminal(), page);
     } else {
         tabs_->setTabText(index, title);
-        leftButtonPanel_->refresh();
+        sideButtonPanel_->refresh();
     }
 }
 
@@ -712,7 +747,7 @@ void MainWindow::useAutomaticTabTitle(int index)
         updateTerminalTitle(terminalPage->terminal(), page);
     } else {
         tabs_->setTabText(index, fallbackTabTitles_.value(page, tr("Terminal")));
-        leftButtonPanel_->refresh();
+        sideButtonPanel_->refresh();
     }
 }
 
@@ -743,7 +778,7 @@ void MainWindow::updateTerminalTitle(QTermWidget *terminal, QWidget *page)
         changed = true;
     }
     if (changed) {
-        leftButtonPanel_->refresh();
+        sideButtonPanel_->refresh();
     }
 }
 

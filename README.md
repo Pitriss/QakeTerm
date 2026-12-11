@@ -7,14 +7,16 @@ QakeTerm is a standalone Qt 6 terminal manager focused on reliable, profile-driv
 The current functional slice provides:
 
 - QTermWidget as the only terminal backend.
-- A single tab collection with movable tabs. Drag-and-drop reordering works in the native tab bar and the horizontal-left button panel.
+- A single tab collection with movable tabs. Drag-and-drop reordering works in the native tab bar and the horizontal side-button panel.
 - `Ctrl+T` opens a new tab; `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle through tabs, including while a terminal child widget has focus.
 - Multiline paste is confirmed by default. The paste dialog offers **Do not ask again**; confirmation can be re-enabled from **Settings -> Confirm multiline paste**.
-- Left, bottom or right tab navigation. Horizontal-left navigation uses a resizable button panel; other positions use the native QTabBar.
+- Left, bottom or right tab navigation. Both side positions can use a resizable
+  horizontal button panel; the panel moves to the selected side. Vertical side
+  tabs and bottom tabs use the native QTabBar.
 - Editable terminal profiles with shell, arguments, working directory, environment, font, color scheme, automatic `.colorscheme` wallpaper detection (with an explicit profile image override) and scrollback. A tab context menu can switch the active terminal to another profile; appearance and scrollback update immediately while shell launch settings remain unchanged.
 - Configurable tab titles: working directory plus foreground process or shell, OSC title, foreground process, shell or profile name. Global defaults can be overridden per profile; tooltip fields are independently selectable.
 - Foreground process and working directory discovery from QTermWidget's foreground process group and Linux `/proc`; Bash also emits OSC 0 titles. Session-local manual rename with F2, double-click or context menu takes precedence over automatic titles.
-- Horizontal-left panel buttons contain their own close button; the close button is not a separate adjacent column.
+- Horizontal side-panel buttons contain their own close button; the close button is not a separate adjacent column.
 - System Qt theme/style inheritance; no forced application-wide stylesheet.
 
 The following are planned but **not implemented yet**: persistent PTY/session runtime, crash recovery, persistent tab rename, close lock (including Ctrl+D/EOF), read-only mode, CPU/RAM monitoring, Plasma D-Bus integration, global shortcut and drop-down window behavior.

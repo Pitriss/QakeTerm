@@ -55,22 +55,22 @@ QTermWidget or Konsole scheme overrides the system palette. The separate
 **QTermWidget default** entry retains the widget's built-in white-on-black
 palette.
 
-## Left tab layout
+## Side tab layout
 
-When tabs are placed on the left, **View → Left tab layout** offers vertical
-native tabs or horizontal buttons. Horizontal buttons use a separate scrollable
-panel of native `QToolButton` controls beside the QTabWidget, separated by a
-user-resizable QSplitter. The panel width is persisted in `ui.ini`. Each row
-fills the available panel width and takes its natural height from the active Qt
-style and font. Long titles are elided for display while the full title remains
-in the tooltip.
+When tabs are placed on either side, **View → Side tab layout** offers vertical
+native tabs or horizontal buttons. Horizontal buttons use the same scrollable
+panel of native `QToolButton` controls on the selected side of the QTabWidget,
+separated by a user-resizable QSplitter. The panel width is shared between the
+left and right positions and persisted in `ui.ini`. Each row fills the available
+panel width and takes its natural height from the active Qt style and font. Long
+titles are elided for display while the full title remains in the tooltip.
 
 The panel supports activation, drag reordering, middle-click close, close-button
 visibility modes, context-menu rename and F2/double-click rename. Its buttons,
-close icons, scrollbar and splitter use the active Qt style and palette. Other
-tab positions continue to use the native QTabBar. The preference is stored
-separately from tab placement and remains available when the tab bar is moved
-to another edge.
+close icons, scrollbar and splitter use the active Qt style and palette. Bottom
+tabs continue to use the native QTabBar. The horizontal/vertical side-layout
+preference is stored separately from tab placement and remains available when
+the tab bar is moved between the left and right edges.
 
 ## Terminal appearance preferences
 

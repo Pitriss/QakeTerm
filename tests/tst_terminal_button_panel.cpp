@@ -7,6 +7,7 @@
 #include <QMimeData>
 #include <QProxyStyle>
 #include <QSignalSpy>
+#include <QSplitter>
 #include <QTabBar>
 #include <QToolButton>
 #include <QWidget>
@@ -268,6 +269,69 @@ private slots:
         QCOMPARE(panelButton(panel, 0)->text(), QStringLiteral("First"));
         QCOMPARE(panelButton(panel, 1)->text(), QStringLiteral("Second"));
         QCOMPARE(panelButton(panel, 2)->text(), QStringLiteral("Third"));
+    }
+
+    void buttonsWorkWhenPanelIsOnTheRightSide()
+    {
+        QSplitter splitter(Qt::Horizontal);
+        auto *tabs = new TerminalTabWidget(&splitter);
+        QWidget *firstPage = new QWidget;
+        QWidget *secondPage = new QWidget;
+        QWidget *thirdPage = new QWidget;
+        tabs->addTab(firstPage, QStringLiteral("First"));
+        tabs->addTab(secondPage, QStringLiteral("Second"));
+        tabs->addTab(thirdPage, QStringLiteral("Third"));
+
+        auto *panel = new TerminalButtonPanel(&splitter);
+        splitter.addWidget(tabs);
+        splitter.addWidget(panel);
+        panel->setTabWidget(tabs);
+        splitter.resize(900, 360);
+        splitter.setSizes({660, 240});
+        splitter.show();
+        QCoreApplication::processEvents();
+
+        QCOMPARE(splitter.indexOf(tabs), 0);
+        QCOMPARE(splitter.indexOf(panel), 1);
+        QVERIFY(panel->isVisible());
+        QVERIFY(panel->width() > 0);
+        QVERIFY(panelButton(*panel, 0));
+        QVERIFY(panelButton(*panel, 1));
+        QVERIFY(panelButton(*panel, 2));
+
+        QTest::mouseClick(panelButton(*panel, 1), Qt::LeftButton);
+        QCOMPARE(tabs->currentIndex(), 1);
+        QCOMPARE(tabs->currentWidget(), secondPage);
+
+        QSignalSpy movedSpy(tabs->nativeTabBar(), &QTabBar::tabMoved);
+        QVERIFY(movedSpy.isValid());
+        QToolButton *third = panelButton(*panel, 2);
+        QVERIFY(third);
+        QMimeData mime;
+        mime.setData(QStringLiteral("application/x-qaketerm-tab-index"), QByteArrayLiteral("0"));
+        QDragEnterEvent enter(third->rect().center(), Qt::MoveAction, &mime,
+                              Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(third, &enter);
+        QVERIFY(enter.isAccepted());
+        QDragMoveEvent move(third->rect().center(), Qt::MoveAction, &mime,
+                            Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(third, &move);
+        QVERIFY(move.isAccepted());
+        QDropEvent drop(QPointF(third->rect().center()), Qt::MoveAction, &mime,
+                        Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(third, &drop);
+        QVERIFY(drop.isAccepted());
+
+        QTRY_COMPARE(movedSpy.count(), 1);
+        QCOMPARE(tabs->tabText(0), QStringLiteral("Second"));
+        QCOMPARE(tabs->tabText(1), QStringLiteral("Third"));
+        QCOMPARE(tabs->tabText(2), QStringLiteral("First"));
+        QCOMPARE(tabs->widget(0), secondPage);
+        QCOMPARE(tabs->widget(1), thirdPage);
+        QCOMPARE(tabs->widget(2), firstPage);
+        QCOMPARE(panelButton(*panel, 0)->text(), QStringLiteral("Second"));
+        QCOMPARE(panelButton(*panel, 1)->text(), QStringLiteral("Third"));
+        QCOMPARE(panelButton(*panel, 2)->text(), QStringLiteral("First"));
     }
 
     void buttonsUseTheActiveQtStyle()
