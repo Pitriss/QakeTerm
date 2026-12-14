@@ -244,3 +244,52 @@ add_test(NAME qaketerm-shortcut-settings COMMAND qaketerm-shortcut-settings-test
 set_tests_properties(qaketerm-shortcut-settings PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
+
+
+add_executable(qaketerm-settings-page-tests
+    tst_settings_page.cpp
+    ../src/app/SettingsPage.cpp
+    ../src/app/SettingsPage.h
+)
+
+target_include_directories(qaketerm-settings-page-tests
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/app
+)
+
+target_link_libraries(qaketerm-settings-page-tests
+    PRIVATE
+        Qt6::Widgets
+        Qt6::Test
+)
+
+add_test(NAME qaketerm-settings-page COMMAND qaketerm-settings-page-tests)
+set_tests_properties(qaketerm-settings-page PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+)
+
+
+add_executable(qaketerm-quake-settings-tests
+    tst_quake_mode_settings.cpp
+    ../src/config/QuakeModeSettings.cpp
+    ../src/config/QuakeModeSettings.h
+)
+
+target_include_directories(qaketerm-quake-settings-tests
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/config
+)
+
+target_link_libraries(qaketerm-quake-settings-tests
+    PRIVATE
+        Qt6::Core
+        Qt6::Test
+)
+
+add_test(NAME qaketerm-quake-settings COMMAND qaketerm-quake-settings-tests)
+
+# Keep all widget tests runnable in headless Debian CI containers.
+get_property(QAKETERM_CTESTS DIRECTORY PROPERTY TESTS)
+set_tests_properties(${QAKETERM_CTESTS} PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+)

@@ -8,18 +8,31 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QByteArray>
 #include <QApplication>
 #include <QDir>
 #include <QEvent>
 #include <QFont>
 #include <QInputDialog>
+#include <QIcon>
 #include <QContextMenuEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QCursor>
+#include <QEasingCurve>
+#include <QGuiApplication>
+#include <QPropertyAnimation>
+#include <QScreen>
+#include <QShowEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QColor>
+#include <QPainter>
+#include <QPalette>
+#include <QPen>
+#include <QPixmap>
 #include <QLineEdit>
 #include <QSplitter>
 #include <QStringList>
@@ -30,6 +43,7 @@
 #include <QMessageBox>
 #include <QSettings>
 #include <QStatusBar>
+#include <QStyle>
 #include <QSignalBlocker>
 #include <QSysInfo>
 #include <QTabWidget>
@@ -74,13 +88,67 @@ void applyTerminalPadding(QTermWidget *terminal, int padding)
     terminal->setTerminalFont(terminal->getTerminalFont());
 }
 
+QColor toolbarGlyphColor(const QPalette &palette)
+{
+    const QColor background = palette.color(QPalette::Button);
+    QColor foreground = palette.color(QPalette::ButtonText);
+    if (qAbs(foreground.lightness() - background.lightness()) < 100) {
+        foreground = background.lightness() < 128 ? QColor(Qt::white) : QColor(Qt::black);
+    }
+    return foreground;
+}
+
+QIcon settingsGearIcon(const QPalette &palette)
+{
+    constexpr int extent = 32;
+    const QColor foreground = toolbarGlyphColor(palette);
+    const QColor background = palette.color(QPalette::Button);
+    QPixmap pixmap(extent, extent);
+    pixmap.fill(Qt::transparent);
+
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(foreground);
+    for (int tooth = 0; tooth < 8; ++tooth) {
+        painter.save();
+        painter.translate(extent / 2.0, extent / 2.0);
+        painter.rotate(tooth * 45.0);
+        painter.drawRoundedRect(QRectF(-3.0, -14.0, 6.0, 8.0), 1.0, 1.0);
+        painter.restore();
+    }
+    painter.drawEllipse(QRectF(7.0, 7.0, 18.0, 18.0));
+    painter.setBrush(background);
+    painter.drawEllipse(QRectF(12.0, 12.0, 8.0, 8.0));
+    return QIcon(pixmap);
+}
+
+QIcon plusIcon(const QPalette &palette)
+{
+    constexpr int extent = 32;
+    QPixmap pixmap(extent, extent);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(toolbarGlyphColor(palette), 3.2, Qt::SolidLine,
+                        Qt::RoundCap, Qt::RoundJoin));
+    painter.drawLine(QPointF(16.0, 7.0), QPointF(16.0, 25.0));
+    painter.drawLine(QPointF(7.0, 16.0), QPointF(25.0, 16.0));
+    return QIcon(pixmap);
+}
+
 } // namespace
 
-MainWindow::MainWindow(QWidget *parent)
+MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
     : QMainWindow(parent)
 {
     setWindowTitle(tr("QakeTerm"));
     resize(1100, 720);
+    statusBar()->setSizeGripEnabled(false);
+    statusBar()->setContentsMargins(2, 0, 2, 0);
+    statusBar()->setMaximumHeight(statusBar()->fontMetrics().height() + 6);
+    normalWindowFlags_ = windowFlags();
+    normalWindowGeometry_ = geometry();
 
     QSettings shortcutSettings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
     shortcutSequences_ = ShortcutSettings::load(shortcutSettings);
@@ -131,10 +199,8 @@ MainWindow::MainWindow(QWidget *parent)
     toolbar->addAction(newTabAction_);
     connect(newTabAction_, &QAction::triggered, this, &MainWindow::openNewTerminal);
 
-    auto *manageProfilesAction = toolbar->addAction(tr("Profiles…"));
-    connect(manageProfilesAction, &QAction::triggered, this, &MainWindow::manageProfiles);
-
     QMenu *fileMenu = menuBar()->addMenu(tr("File"));
+    QMenu *viewMenu = menuBar()->addMenu(tr("View"));
     fileMenu->addAction(newTabAction_);
     closeCurrentTabAction_ = fileMenu->addAction(tr("Close current tab"));
     closeCurrentTabAction_->setObjectName(QStringLiteral("closeCurrentTabAction"));
@@ -150,84 +216,34 @@ MainWindow::MainWindow(QWidget *parent)
     addAction(quitAction_);
     connect(quitAction_, &QAction::triggered, this, &QWidget::close);
 
-    QMenu *profilesMenu = menuBar()->addMenu(tr("Profiles"));
-    manageProfilesAction_ = profilesMenu->addAction(tr("Manage profiles…"));
+    manageProfilesAction_ = new QAction(tr("Manage profiles..."), this);
     manageProfilesAction_->setObjectName(QStringLiteral("manageProfilesAction"));
     manageProfilesAction_->setShortcutContext(Qt::WindowShortcut);
     addAction(manageProfilesAction_);
     connect(manageProfilesAction_, &QAction::triggered, this, &MainWindow::manageProfiles);
 
-    QMenu *viewMenu = menuBar()->addMenu(tr("View"));
-    tabPositionActions_ = new QActionGroup(this);
-    tabPositionActions_->setExclusive(true);
-    const QList<QPair<QString, QTabWidget::TabPosition>> positions = {
-        {tr("Tabs on the left"), QTabWidget::West},
-        {tr("Tabs at the bottom"), QTabWidget::South},
-        {tr("Tabs on the right"), QTabWidget::East},
-    };
-    for (const auto &entry : positions) {
-        QAction *action = viewMenu->addAction(entry.first);
-        action->setCheckable(true);
-        action->setData(static_cast<int>(entry.second));
-        tabPositionActions_->addAction(action);
-    }
-    connect(tabPositionActions_, &QActionGroup::triggered,
-            this, &MainWindow::setTabPositionFromAction);
-
-    sideTabTextMenu_ = viewMenu->addMenu(tr("Side tab layout"));
-    sideTabTextActions_ = new QActionGroup(this);
-    sideTabTextActions_->setExclusive(true);
-    QAction *verticalTextAction = sideTabTextMenu_->addAction(tr("Vertical tabs"));
-    verticalTextAction->setCheckable(true);
-    verticalTextAction->setData(false);
-    sideTabTextActions_->addAction(verticalTextAction);
-    QAction *horizontalTextAction = sideTabTextMenu_->addAction(tr("Horizontal buttons"));
-    horizontalTextAction->setCheckable(true);
-    horizontalTextAction->setData(true);
-    sideTabTextActions_->addAction(horizontalTextAction);
-    connect(sideTabTextActions_, &QActionGroup::triggered,
-            this, &MainWindow::setSideTabLayoutFromAction);
-
-    auto *closeButtonsMenu = viewMenu->addMenu(tr("Tab close buttons"));
-    tabCloseButtonActions_ = new QActionGroup(this);
-    tabCloseButtonActions_->setExclusive(true);
-    using CloseMode = TerminalTabWidget::CloseButtonMode;
-    const QList<QPair<QString, CloseMode>> closeModes = {
-        {tr("Hidden"), CloseMode::Hidden},
-        {tr("On hover"), CloseMode::OnHover},
-        {tr("Always"), CloseMode::Always},
-    };
-    for (const auto &entry : closeModes) {
-        QAction *action = closeButtonsMenu->addAction(entry.first);
-        action->setCheckable(true);
-        action->setData(static_cast<int>(entry.second));
-        tabCloseButtonActions_->addAction(action);
-    }
-    connect(tabCloseButtonActions_, &QActionGroup::triggered,
-            this, &MainWindow::setTabCloseButtonModeFromAction);
-    viewMenu->addSeparator();
-    editTabTitleSettingsAction_ = viewMenu->addAction(tr("Tab title settings…"));
+    editTabTitleSettingsAction_ = new QAction(tr("Tab title settings..."), this);
     editTabTitleSettingsAction_->setObjectName(QStringLiteral("editTabTitleSettingsAction"));
     editTabTitleSettingsAction_->setShortcutContext(Qt::WindowShortcut);
     addAction(editTabTitleSettingsAction_);
     connect(editTabTitleSettingsAction_, &QAction::triggered,
             this, &MainWindow::editTabTitleSettings);
-    editTerminalPaddingAction_ = viewMenu->addAction(tr("Terminal padding…"));
+
+    editTerminalPaddingAction_ = new QAction(tr("Terminal padding..."), this);
     editTerminalPaddingAction_->setObjectName(QStringLiteral("editTerminalPaddingAction"));
     editTerminalPaddingAction_->setShortcutContext(Qt::WindowShortcut);
     addAction(editTerminalPaddingAction_);
     connect(editTerminalPaddingAction_, &QAction::triggered,
             this, &MainWindow::editTerminalPadding);
 
-    QMenu *settingsMenu = menuBar()->addMenu(tr("Settings"));
-    editKeyboardShortcutsAction_ = settingsMenu->addAction(tr("Keyboard shortcuts…"));
+    editKeyboardShortcutsAction_ = new QAction(tr("Keyboard shortcuts..."), this);
     editKeyboardShortcutsAction_->setObjectName(QStringLiteral("editKeyboardShortcutsAction"));
     editKeyboardShortcutsAction_->setShortcutContext(Qt::WindowShortcut);
     addAction(editKeyboardShortcutsAction_);
     connect(editKeyboardShortcutsAction_, &QAction::triggered,
             this, &MainWindow::editKeyboardShortcuts);
-    settingsMenu->addSeparator();
-    confirmMultilinePasteAction_ = settingsMenu->addAction(tr("Confirm multiline paste"));
+
+    confirmMultilinePasteAction_ = new QAction(tr("Confirm multiline paste"), this);
     confirmMultilinePasteAction_->setObjectName(
         QStringLiteral("toggleMultilinePasteConfirmationAction"));
     confirmMultilinePasteAction_->setCheckable(true);
@@ -239,12 +255,114 @@ MainWindow::MainWindow(QWidget *parent)
         [this] { setConfirmMultilinePasteEnabled(false); }, this);
     qApp->installEventFilter(multilinePasteConfirmationFilter_);
 
+    settingsToolBar_ = addToolBar(tr("Settings"));
+    addToolBar(Qt::BottomToolBarArea, settingsToolBar_);
+    settingsToolBar_->setObjectName(QStringLiteral("settingsToolBar"));
+    settingsToolBar_->setMovable(false);
+    settingsToolBar_->setFloatable(false);
+    settingsToolBar_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    QAction *quakeNewTabAction = settingsToolBar_->addAction(
+        plusIcon(palette()), tr("New tab"));
+    quakeNewTabAction->setObjectName(QStringLiteral("quakeNewTabAction"));
+    quakeNewTabAction->setToolTip(tr("Create a new terminal tab"));
+    connect(quakeNewTabAction, &QAction::triggered,
+            this, &MainWindow::openNewTerminal);
+    QAction *openSettingsAction = settingsToolBar_->addAction(
+        settingsGearIcon(palette()), tr("Settings"));
+    openSettingsAction->setObjectName(QStringLiteral("openSettingsTabAction"));
+    openSettingsAction->setToolTip(tr("Open application settings"));
+    connect(openSettingsAction, &QAction::triggered,
+            this, &MainWindow::openSettingsTab);
+
     renameCurrentTabAction_ = new QAction(tr("Rename current terminal…"), this);
     renameCurrentTabAction_->setObjectName(QStringLiteral("renameCurrentTabAction"));
     renameCurrentTabAction_->setShortcutContext(Qt::WindowShortcut);
     addAction(renameCurrentTabAction_);
     connect(renameCurrentTabAction_, &QAction::triggered,
             this, &MainWindow::renameCurrentTab);
+
+    toggleQuakeModeAction_ = new QAction(tr("Toggle Quake mode"), this);
+    toggleQuakeModeAction_->setObjectName(QStringLiteral("toggleQuakeModeAction"));
+    toggleQuakeModeAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(toggleQuakeModeAction_);
+    connect(toggleQuakeModeAction_, &QAction::triggered,
+            this, &MainWindow::toggleQuakeMode);
+    viewMenu->addAction(toggleQuakeModeAction_);
+
+    quakeIncreaseHeightAction_ = new QAction(tr("Increase Quake height"), this);
+    quakeIncreaseHeightAction_->setObjectName(QStringLiteral("quakeIncreaseHeightAction"));
+    quakeIncreaseHeightAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(quakeIncreaseHeightAction_);
+    connect(quakeIncreaseHeightAction_, &QAction::triggered,
+            this, &MainWindow::increaseQuakeHeight);
+
+    quakeDecreaseHeightAction_ = new QAction(tr("Decrease Quake height"), this);
+    quakeDecreaseHeightAction_->setObjectName(QStringLiteral("quakeDecreaseHeightAction"));
+    quakeDecreaseHeightAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(quakeDecreaseHeightAction_);
+    connect(quakeDecreaseHeightAction_, &QAction::triggered,
+            this, &MainWindow::decreaseQuakeHeight);
+
+    quakeIncreaseWidthAction_ = new QAction(tr("Increase Quake width"), this);
+    quakeIncreaseWidthAction_->setObjectName(QStringLiteral("quakeIncreaseWidthAction"));
+    quakeIncreaseWidthAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(quakeIncreaseWidthAction_);
+    connect(quakeIncreaseWidthAction_, &QAction::triggered,
+            this, &MainWindow::increaseQuakeWidth);
+
+    quakeDecreaseWidthAction_ = new QAction(tr("Decrease Quake width"), this);
+    quakeDecreaseWidthAction_->setObjectName(QStringLiteral("quakeDecreaseWidthAction"));
+    quakeDecreaseWidthAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(quakeDecreaseWidthAction_);
+    connect(quakeDecreaseWidthAction_, &QAction::triggered,
+            this, &MainWindow::decreaseQuakeWidth);
+
+    quakeResetGeometryAction_ = new QAction(tr("Reset Quake geometry"), this);
+    quakeResetGeometryAction_->setObjectName(QStringLiteral("quakeResetGeometryAction"));
+    quakeResetGeometryAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(quakeResetGeometryAction_);
+    connect(quakeResetGeometryAction_, &QAction::triggered,
+            this, &MainWindow::resetQuakeGeometry);
+
+    globalShortcutManager_ = new GlobalShortcutManager(portalBus, this);
+    connect(globalShortcutManager_, &GlobalShortcutManager::activated,
+            this, [this](const QString &activationToken) {
+        if (isWaylandSession() && !activationToken.isEmpty()) {
+            qputenv("XDG_ACTIVATION_TOKEN", activationToken.toUtf8());
+        }
+        toggleQuakeMode();
+        if (isWaylandSession() && !activationToken.isEmpty()) {
+            qunsetenv("XDG_ACTIVATION_TOKEN");
+        }
+    });
+    connect(globalShortcutManager_, &GlobalShortcutManager::registrationChanged,
+            this, [this](bool registered) {
+        toggleQuakeModeAction_->setShortcut(registered || !quakeSettings_.enabled
+            ? QKeySequence() : shortcutSequences_.value(QStringLiteral("toggleQuakeMode")));
+        if (registered) {
+            statusBar()->showMessage(tr("Global Quake mode shortcut is active."), 4000);
+            if (quakeStartupHidePending_ && quakeSettings_.enabled && isVisible()) {
+                quakeStartupHidePending_ = false;
+                quakeTargetVisible_ = false;
+                hide();
+            }
+        }
+    });
+    connect(globalShortcutManager_, &GlobalShortcutManager::sessionClosed,
+            this, [this] {
+        if (quakeSettings_.enabled) {
+            showQuakeWindow(false);
+        }
+    });
+    connect(globalShortcutManager_, &GlobalShortcutManager::errorOccurred,
+            this, [this](const QString &message) {
+        quakeStartupHidePending_ = false;
+        toggleQuakeModeAction_->setShortcut(quakeSettings_.enabled
+            ? shortcutSequences_.value(QStringLiteral("toggleQuakeMode")) : QKeySequence());
+        statusBar()->showMessage(tr("Global shortcut unavailable: %1. The Quake window will "
+                                    "remain visible until a global shortcut is registered.")
+                                     .arg(message), 12000);
+    });
 
     applyShortcutSettings();
 
@@ -270,7 +388,25 @@ void MainWindow::changeEvent(QEvent *event)
     if (!event || (event->type() != QEvent::ApplicationPaletteChange
                    && event->type() != QEvent::PaletteChange
                    && event->type() != QEvent::StyleChange
-                   && event->type() != QEvent::ApplicationFontChange) || !tabs_) {
+                   && event->type() != QEvent::ApplicationFontChange)) {
+        return;
+    }
+
+    const QIcon gearIcon = settingsGearIcon(palette());
+    const QIcon addIcon = plusIcon(palette());
+    if (QAction *action = findChild<QAction *>(QStringLiteral("openSettingsTabAction"))) {
+        action->setIcon(gearIcon);
+    }
+    if (QAction *action = findChild<QAction *>(QStringLiteral("quakeNewTabAction"))) {
+        action->setIcon(addIcon);
+    }
+    if (tabs_ && settingsPage_) {
+        const int settingsIndex = tabs_->indexOf(settingsPage_);
+        if (settingsIndex >= 0) {
+            tabs_->setTabIcon(settingsIndex, gearIcon);
+        }
+    }
+    if (!tabs_) {
         return;
     }
 
@@ -288,6 +424,32 @@ void MainWindow::changeEvent(QEvent *event)
             statusBar()->showMessage(tr("Could not update terminal theme: %1").arg(error), 5000);
         } else {
             terminal->setProperty("qaketermThemeError", QString());
+        }
+    }
+}
+
+void MainWindow::showEvent(QShowEvent *event)
+{
+    QMainWindow::showEvent(event);
+    if (quakeSettings_.enabled && !quakeInitialGeometryApplied_) {
+        quakeInitialGeometryApplied_ = true;
+        quakeTargetVisible_ = true;
+        activeQuakeScreen_ = selectedQuakeScreen();
+        if (isWaylandSession()) {
+            statusBar()->showMessage(tr("The Wayland compositor controls window placement; "
+                                        "top-edge positioning and slide animation are unavailable."),
+                                     10000);
+        } else if (QScreen *screen = selectedQuakeScreen()) {
+            setGeometry(quakeTargetGeometry(screen));
+        }
+
+        if (globalShortcutManager_ && globalShortcutManager_->isRegistered()) {
+            quakeTargetVisible_ = false;
+            hide();
+        } else {
+            // Stay visible until the portal resolves registration. If registration
+            // fails, the user must never be left with an inaccessible hidden window.
+            quakeStartupHidePending_ = true;
         }
     }
 }
@@ -369,6 +531,13 @@ void MainWindow::closeTerminal(int index)
         return;
     }
     QWidget *page = tabs_->widget(index);
+    if (page == settingsPage_) {
+        settingsPage_ = nullptr;
+        tabs_->removeTab(index);
+        page->deleteLater();
+        sideButtonPanel_->refresh();
+        return;
+    }
     manualTabTitles_.remove(page);
     fallbackTabTitles_.remove(page);
     terminalProfiles_.remove(page);
@@ -400,39 +569,86 @@ void MainWindow::manageProfiles()
     }
 }
 
-void MainWindow::setTabPositionFromAction(QAction *action)
+void MainWindow::openSettingsTab()
 {
-    if (!action) {
+    if (settingsPage_ && tabs_->indexOf(settingsPage_) >= 0) {
+        tabs_->setCurrentWidget(settingsPage_);
         return;
     }
-    const auto position = static_cast<QTabWidget::TabPosition>(action->data().toInt());
-    tabs_->setTabPosition(position);
-    saveTabPosition(position);
+
+    const int closeMode = static_cast<int>(tabs_->closeButtonMode());
+    QStringList monitorNames;
+    for (QScreen *screen : QGuiApplication::screens()) {
+        monitorNames.append(screen->name());
+    }
+    settingsPage_ = new SettingsPage(static_cast<int>(tabs_->tabPosition()),
+                                     sideHorizontalButtons_, closeMode,
+                                     confirmMultilinePaste_, terminalPadding_, tabs_,
+                                     quakeSettings_, monitorNames);
+    settingsPage_->setProperty("qaketermSpecialPage", true);
+
+    const QIcon settingsIcon = settingsGearIcon(palette());
+    const int index = tabs_->insertTab(0, settingsPage_, settingsIcon, tr("Settings"));
+    tabs_->setTabToolTip(index, tr("QakeTerm application settings"));
+    tabs_->nativeTabBar()->setTabData(index, QStringLiteral("qaketerm.settings"));
+
+    connect(settingsPage_, &SettingsPage::manageProfilesRequested,
+            this, &MainWindow::manageProfiles);
+    connect(settingsPage_, &SettingsPage::editKeyboardShortcutsRequested,
+            this, &MainWindow::editKeyboardShortcuts);
+    connect(settingsPage_, &SettingsPage::editTabTitleSettingsRequested,
+            this, &MainWindow::editTabTitleSettings);
+    connect(settingsPage_, &SettingsPage::terminalPaddingChanged, this, [this](int padding) {
+        setTerminalPadding(padding);
+        QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
+        settings.setValue(QStringLiteral("ui/terminalPadding"), terminalPadding_);
+        settings.sync();
+    });
+    connect(settingsPage_, &SettingsPage::tabPositionChanged,
+            this, &MainWindow::setTabPosition);
+    connect(settingsPage_, &SettingsPage::sideTabLayoutChanged,
+            this, &MainWindow::setSideTabLayout);
+    connect(settingsPage_, &SettingsPage::tabCloseButtonModeChanged,
+            this, &MainWindow::setTabCloseButtonMode);
+    connect(settingsPage_, &SettingsPage::confirmMultilinePasteChanged,
+            this, &MainWindow::setConfirmMultilinePasteEnabled);
+    connect(settingsPage_, &SettingsPage::quakeModeSettingsChanged,
+            this, &MainWindow::setQuakeModeSettings);
+
+    sideButtonPanel_->refresh();
+    tabs_->setCurrentIndex(index);
+}
+
+void MainWindow::setTabPosition(int position)
+{
+    const auto tabPosition = static_cast<QTabWidget::TabPosition>(position);
+    if (tabPosition != QTabWidget::West && tabPosition != QTabWidget::South
+        && tabPosition != QTabWidget::East) {
+        return;
+    }
+    tabs_->setTabPosition(tabPosition);
+    saveTabPosition(tabPosition);
     applyTabPresentation();
 }
 
-void MainWindow::setSideTabLayoutFromAction(QAction *action)
+void MainWindow::setSideTabLayout(bool horizontal)
 {
-    if (!action) {
-        return;
-    }
-    sideHorizontalButtons_ = action->data().toBool();
+    sideHorizontalButtons_ = horizontal;
     saveSideTabLayout(sideHorizontalButtons_);
     applyTabPresentation();
-    updateSideTabTextActions();
 }
 
-void MainWindow::setTabCloseButtonModeFromAction(QAction *action)
+void MainWindow::setTabCloseButtonMode(int modeValue)
 {
-    if (!action) {
+    if (modeValue < static_cast<int>(TerminalTabWidget::CloseButtonMode::Hidden)
+        || modeValue > static_cast<int>(TerminalTabWidget::CloseButtonMode::Always)) {
         return;
     }
-    const auto mode = static_cast<TerminalTabWidget::CloseButtonMode>(action->data().toInt());
+    const auto mode = static_cast<TerminalTabWidget::CloseButtonMode>(modeValue);
     tabs_->setCloseButtonMode(mode);
     sideButtonPanel_->setCloseButtonMode(mode);
-    QDir().mkpath(ProfileStore::defaultConfigDirectory());
     QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
-    settings.setValue(QStringLiteral("ui/tabCloseButtonMode"), static_cast<int>(mode));
+    settings.setValue(QStringLiteral("ui/tabCloseButtonMode"), modeValue);
     settings.sync();
 }
 
@@ -466,6 +682,9 @@ void MainWindow::editTabTitleSettings()
 void MainWindow::setTerminalPadding(int padding)
 {
     terminalPadding_ = qBound(0, padding, 30);
+    if (settingsPage_) {
+        settingsPage_->setTerminalPadding(terminalPadding_);
+    }
     for (int index = 0; index < tabs_->count(); ++index) {
         auto *page = dynamic_cast<TerminalPage *>(tabs_->widget(index));
         if (page && page->terminal()) {
@@ -512,14 +731,6 @@ void MainWindow::restoreUiSettings()
         QStringLiteral("ui/sidePanelWidth"),
         settings.value(QStringLiteral("ui/leftPanelWidth"), 210)).toInt());
 
-    for (QAction *action : tabPositionActions_->actions()) {
-        action->setChecked(action->data().toInt() == static_cast<int>(tabs_->tabPosition()));
-    }
-    for (QAction *action : sideTabTextActions_->actions()) {
-        action->setChecked(action->data().toBool() == sideHorizontalButtons_);
-    }
-    updateSideTabTextActions();
-
     using CloseMode = TerminalTabWidget::CloseButtonMode;
     bool modeOk = false;
     const int storedMode = settings.value(QStringLiteral("ui/tabCloseButtonMode"),
@@ -529,25 +740,28 @@ void MainWindow::restoreUiSettings()
         ? static_cast<CloseMode>(storedMode) : CloseMode::OnHover;
     tabs_->setCloseButtonMode(mode);
     sideButtonPanel_->setCloseButtonMode(mode);
-    for (QAction *action : tabCloseButtonActions_->actions()) {
-        action->setChecked(action->data().toInt() == static_cast<int>(mode));
-    }
     bool paddingOk = false;
     const int storedPadding = settings.value(QStringLiteral("ui/terminalPadding"), 6)
         .toInt(&paddingOk);
     setTerminalPadding(paddingOk ? storedPadding : 6);
     confirmMultilinePaste_ = settings.value(QStringLiteral("ui/confirmMultilinePaste"), true)
                                  .toBool();
+    quakeSettings_ = QuakeModeSettings::load(settings);
     {
         const QSignalBlocker blocker(confirmMultilinePasteAction_);
         confirmMultilinePasteAction_->setChecked(confirmMultilinePaste_);
     }
     applyTabPresentation();
+    applyQuakeWindowMode();
+    updateGlobalShortcutRegistration();
 }
 
 void MainWindow::setConfirmMultilinePasteEnabled(bool enabled)
 {
     confirmMultilinePaste_ = enabled;
+    if (settingsPage_) {
+        settingsPage_->setConfirmMultilinePasteEnabled(enabled);
+    }
     QDir().mkpath(ProfileStore::defaultConfigDirectory());
     QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
     settings.setValue(QStringLiteral("ui/confirmMultilinePaste"), enabled);
@@ -580,16 +794,6 @@ void MainWindow::saveSideTabLayout(bool horizontal)
     QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
     settings.setValue(QStringLiteral("ui/sideTabTextHorizontal"), horizontal);
     settings.sync();
-}
-
-void MainWindow::updateSideTabTextActions()
-{
-    const auto position = tabs_->tabPosition();
-    const bool sideTabs = position == QTabWidget::West || position == QTabWidget::East;
-    sideTabTextMenu_->setEnabled(sideTabs);
-    for (QAction *action : sideTabTextActions_->actions()) {
-        action->setChecked(action->data().toBool() == sideHorizontalButtons_);
-    }
 }
 
 void MainWindow::applyTabPresentation()
@@ -637,7 +841,6 @@ void MainWindow::applyTabPresentation()
         sideButtonPanel_->hide();
         tabs_->nativeTabBar()->show();
     }
-    updateSideTabTextActions();
 }
 
 void MainWindow::saveSidePanelWidth(int width)
@@ -651,7 +854,8 @@ void MainWindow::saveSidePanelWidth(int width)
 
 void MainWindow::showTabContextMenu(int index, const QPoint &globalPosition)
 {
-    if (index < 0 || index >= tabs_->count()) {
+    if (index < 0 || index >= tabs_->count()
+        || tabs_->widget(index)->property("qaketermSpecialPage").toBool()) {
         return;
     }
 
@@ -691,7 +895,8 @@ void MainWindow::showTabContextMenu(int index, const QPoint &globalPosition)
 
 void MainWindow::applyProfileToTab(int index, const QString &profileId)
 {
-    if (index < 0 || index >= tabs_->count()) {
+    if (index < 0 || index >= tabs_->count()
+        || tabs_->widget(index)->property("qaketermSpecialPage").toBool()) {
         return;
     }
 
@@ -771,6 +976,12 @@ void MainWindow::applyShortcutSettings()
     editTerminalPaddingAction_->setShortcut(sequence("editTerminalPadding"));
     editKeyboardShortcutsAction_->setShortcut(sequence("editKeyboardShortcuts"));
     quitAction_->setShortcut(sequence("quitApplication"));
+    quakeIncreaseHeightAction_->setShortcut(sequence("quakeIncreaseHeight"));
+    quakeDecreaseHeightAction_->setShortcut(sequence("quakeDecreaseHeight"));
+    quakeIncreaseWidthAction_->setShortcut(sequence("quakeIncreaseWidth"));
+    quakeDecreaseWidthAction_->setShortcut(sequence("quakeDecreaseWidth"));
+    quakeResetGeometryAction_->setShortcut(sequence("quakeResetGeometry"));
+    updateGlobalShortcutRegistration();
 }
 
 void MainWindow::renameCurrentTab()
@@ -780,7 +991,8 @@ void MainWindow::renameCurrentTab()
 
 void MainWindow::renameTab(int index)
 {
-    if (index < 0 || index >= tabs_->count()) {
+    if (index < 0 || index >= tabs_->count()
+        || tabs_->widget(index)->property("qaketermSpecialPage").toBool()) {
         return;
     }
     QWidget *page = tabs_->widget(index);
@@ -894,6 +1106,354 @@ TerminalTitleData MainWindow::collectTerminalTitleData(
                                                          : launchDirectory;
     }
     return data;
+}
+
+void MainWindow::setQuakeModeSettings(const QuakeModeSettings &settings)
+{
+    QString error;
+    if (!settings.isValid(&error)) {
+        statusBar()->showMessage(tr("Invalid Quake mode settings: %1").arg(error), 8000);
+        return;
+    }
+
+    QDir().mkpath(ProfileStore::defaultConfigDirectory());
+    QSettings uiSettings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
+    if (!QuakeModeSettings::save(uiSettings, settings)) {
+        statusBar()->showMessage(tr("Could not save Quake mode settings."), 8000);
+        if (settingsPage_) {
+            settingsPage_->setQuakeModeSettings(quakeSettings_);
+        }
+        return;
+    }
+
+    const bool wasEnabled = quakeSettings_.enabled;
+    const bool displaySelectionChanged = settings.monitorName != quakeSettings_.monitorName
+        || settings.followMouse != quakeSettings_.followMouse;
+    quakeSettings_ = settings;
+    if (settingsPage_) {
+        settingsPage_->setQuakeModeSettings(quakeSettings_);
+    }
+
+    if (wasEnabled != quakeSettings_.enabled) {
+        quakeStartupHidePending_ = false;
+        applyQuakeWindowMode();
+        updateGlobalShortcutRegistration();
+        if (quakeSettings_.enabled) {
+            showQuakeWindow(false);
+            if (globalShortcutManager_ && !globalShortcutManager_->isRegistered()
+                && !shortcutSequences_.value(QStringLiteral("toggleQuakeMode")).isEmpty()) {
+                statusBar()->showMessage(tr("Quake mode enabled. Registering global shortcut…"), 5000);
+            }
+        }
+        return;
+    }
+
+    if (quakeSettings_.enabled && isVisible()) {
+        if (isWaylandSession()) {
+            statusBar()->showMessage(tr("The Wayland compositor controls window placement; "
+                                        "geometry changes may be ignored."), 8000);
+        } else if (QScreen *screen = displaySelectionChanged
+                       ? selectedQuakeScreen()
+                       : (activeQuakeScreen_ ? activeQuakeScreen_.data()
+                                              : selectedQuakeScreen())) {
+            activeQuakeScreen_ = screen;
+            const QRect target = quakeTargetGeometry(screen);
+            if (quakeAnimation_) {
+                quakeAnimation_->stop();
+                quakeAnimation_->deleteLater();
+                quakeAnimation_ = nullptr;
+            }
+            setGeometry(target);
+            quakeTargetVisible_ = true;
+        }
+    }
+}
+
+void MainWindow::applyQuakeWindowMode()
+{
+    const bool compactQuakeUi = quakeSettings_.enabled;
+    if (QToolBar *terminalToolbar = findChild<QToolBar *>(QStringLiteral("terminalToolbar"))) {
+        terminalToolbar->setVisible(!compactQuakeUi);
+    }
+    menuBar()->setVisible(!compactQuakeUi);
+    if (QAction *quakeNewTabAction = findChild<QAction *>(QStringLiteral("quakeNewTabAction"))) {
+        quakeNewTabAction->setVisible(compactQuakeUi);
+    }
+    if (settingsToolBar_) {
+        settingsToolBar_->setVisible(true);
+    }
+
+    if (quakeSettings_.enabled) {
+        if (!quakeWindowFlagsApplied_) {
+            if (isVisible()) {
+                normalWindowGeometry_ = geometry();
+            }
+            normalWindowFlags_ = windowFlags();
+            setWindowFlags(normalWindowFlags_ | Qt::FramelessWindowHint
+                           | Qt::WindowStaysOnTopHint);
+            quakeWindowFlagsApplied_ = true;
+            if (isVisible()) {
+                show();
+            }
+        }
+        return;
+    }
+
+    if (quakeAnimation_) {
+        quakeAnimation_->stop();
+        quakeAnimation_->deleteLater();
+        quakeAnimation_ = nullptr;
+    }
+    if (globalShortcutManager_) {
+        globalShortcutManager_->unregisterShortcut();
+    }
+    if (quakeWindowFlagsApplied_) {
+        const bool wasVisible = isVisible();
+        setWindowFlags(normalWindowFlags_);
+        quakeWindowFlagsApplied_ = false;
+        if (wasVisible) {
+            show();
+            if (normalWindowGeometry_.isValid()) {
+                setGeometry(normalWindowGeometry_);
+            }
+        }
+    }
+    quakeTargetVisible_ = true;
+}
+
+void MainWindow::updateGlobalShortcutRegistration()
+{
+    if (!globalShortcutManager_) {
+        return;
+    }
+    const QKeySequence sequence = shortcutSequences_.value(QStringLiteral("toggleQuakeMode"));
+    if (!quakeSettings_.enabled || sequence.isEmpty()) {
+        globalShortcutManager_->unregisterShortcut();
+        toggleQuakeModeAction_->setShortcut(QKeySequence());
+        if (quakeSettings_.enabled && sequence.isEmpty()) {
+            statusBar()->showMessage(tr("No global Quake toggle is configured; the window will remain visible."),
+                                     8000);
+        }
+        return;
+    }
+    if (sequence.count() != 1) {
+        globalShortcutManager_->unregisterShortcut();
+        toggleQuakeModeAction_->setShortcut(QKeySequence());
+        statusBar()->showMessage(tr("The global Quake shortcut must be a single key combination."),
+                                 8000);
+        return;
+    }
+    globalShortcutManager_->registerShortcut(sequence);
+    toggleQuakeModeAction_->setShortcut(globalShortcutManager_->isRegistered()
+        ? QKeySequence() : sequence);
+}
+
+QScreen *MainWindow::selectedQuakeScreen() const
+{
+    if (quakeSettings_.followMouse) {
+        if (QScreen *underPointer = QGuiApplication::screenAt(QCursor::pos())) {
+            return underPointer;
+        }
+    }
+    if (!quakeSettings_.monitorName.isEmpty()) {
+        for (QScreen *screen : QGuiApplication::screens()) {
+            if (screen->name() == quakeSettings_.monitorName) {
+                return screen;
+            }
+        }
+    }
+    return QGuiApplication::primaryScreen();
+}
+
+QRect MainWindow::quakeTargetGeometry(QScreen *screen) const
+{
+    return screen ? quakeSettings_.geometryForDisplay(screen->geometry()) : geometry();
+}
+
+bool MainWindow::isWaylandSession() const
+{
+    return QGuiApplication::platformName().contains(QStringLiteral("wayland"),
+                                                     Qt::CaseInsensitive);
+}
+
+void MainWindow::showQuakeWindow(bool animate)
+{
+    if (!quakeSettings_.enabled) {
+        return;
+    }
+    QScreen *screen = selectedQuakeScreen();
+    if (!screen) {
+        show();
+        raise();
+        activateWindow();
+        quakeTargetVisible_ = true;
+        return;
+    }
+    const QRect target = quakeTargetGeometry(screen);
+    activeQuakeScreen_ = screen;
+    if (isWaylandSession()) {
+        show();
+        raise();
+        activateWindow();
+        quakeTargetVisible_ = true;
+        statusBar()->showMessage(tr("The Wayland compositor controls placement; "
+                                    "Quake mode is shown without a slide animation."), 8000);
+        return;
+    }
+
+    if (quakeAnimation_) {
+        quakeAnimation_->stop();
+        quakeAnimation_->deleteLater();
+        quakeAnimation_ = nullptr;
+    }
+    if (!isVisible()) {
+        QRect start = target;
+        start.moveTop(screen->geometry().top() - target.height() - 2);
+        setGeometry(start);
+        show();
+    }
+    raise();
+    activateWindow();
+    quakeTargetVisible_ = true;
+    if (animate && quakeSettings_.animationDurationMs > 0) {
+        animateQuakeGeometry(target, false);
+    } else {
+        setGeometry(target);
+    }
+}
+
+void MainWindow::hideQuakeWindow(bool animate)
+{
+    if (!quakeSettings_.enabled) {
+        return;
+    }
+    if (!globalShortcutManager_ || !globalShortcutManager_->isRegistered()) {
+        statusBar()->showMessage(tr("QakeTerm cannot hide safely because the global shortcut "
+                                    "is not registered."), 8000);
+        return;
+    }
+    if (!isVisible()) {
+        quakeTargetVisible_ = false;
+        return;
+    }
+    QScreen *screen = activeQuakeScreen_ ? activeQuakeScreen_.data() : selectedQuakeScreen();
+    if (isWaylandSession() || !screen) {
+        hide();
+        quakeTargetVisible_ = false;
+        return;
+    }
+
+    QRect target = geometry();
+    target.moveTop(screen->geometry().top() - target.height() - 2);
+    quakeTargetVisible_ = false;
+    if (animate && quakeSettings_.animationDurationMs > 0) {
+        animateQuakeGeometry(target, true);
+    } else {
+        hide();
+    }
+}
+
+void MainWindow::animateQuakeGeometry(const QRect &target, bool hideWhenFinished)
+{
+    if (quakeAnimation_) {
+        quakeAnimation_->stop();
+        quakeAnimation_->deleteLater();
+    }
+    auto *animation = new QPropertyAnimation(this, "geometry", this);
+    quakeAnimation_ = animation;
+    animation->setDuration(quakeSettings_.animationDurationMs);
+    animation->setStartValue(geometry());
+    animation->setEndValue(target);
+    animation->setEasingCurve(QEasingCurve::OutCubic);
+    connect(animation, &QPropertyAnimation::finished, this, [this, animation, hideWhenFinished] {
+        if (hideWhenFinished) {
+            hide();
+        }
+        if (quakeAnimation_ == animation) {
+            quakeAnimation_ = nullptr;
+        }
+        animation->deleteLater();
+    });
+    animation->start();
+}
+
+void MainWindow::toggleQuakeMode()
+{
+    if (!quakeSettings_.enabled) {
+        statusBar()->showMessage(tr("Enable Quake mode in Settings first."), 5000);
+        return;
+    }
+    if (quakeTargetVisible_ && isVisible()) {
+        hideQuakeWindow(true);
+    } else {
+        showQuakeWindow(true);
+    }
+}
+
+void MainWindow::adjustQuakeGeometry(int widthDelta, int heightDelta)
+{
+    if (!quakeSettings_.enabled) {
+        return;
+    }
+    QScreen *screen = isVisible() && activeQuakeScreen_
+        ? activeQuakeScreen_.data() : selectedQuakeScreen();
+    if (!screen) {
+        return;
+    }
+    const QSize display = screen->geometry().size();
+    const auto adjust = [](int value, QuakeModeSettings::DimensionUnit unit,
+                           int deltaPixels, int displaySize, int minimumPixels,
+                           int minimumPercent) {
+        int pixels = unit == QuakeModeSettings::DimensionUnit::Percent
+            ? qRound(displaySize * value / 100.0) : value;
+        pixels = qBound(qMin(minimumPixels, displaySize), pixels + deltaPixels, displaySize);
+        if (unit == QuakeModeSettings::DimensionUnit::Percent) {
+            return qBound(minimumPercent, qRound(pixels * 100.0 / displaySize), 100);
+        }
+        return pixels;
+    };
+    if (widthDelta != 0) {
+        quakeSettings_.width = adjust(quakeSettings_.width, quakeSettings_.widthUnit,
+                                      widthDelta, display.width(), 320, 20);
+    }
+    if (heightDelta != 0) {
+        quakeSettings_.height = adjust(quakeSettings_.height, quakeSettings_.heightUnit,
+                                       heightDelta, display.height(), 120, 10);
+    }
+    setQuakeModeSettings(quakeSettings_);
+}
+
+void MainWindow::increaseQuakeHeight()
+{
+    adjustQuakeGeometry(0, quakeSettings_.geometryStepPx);
+}
+
+void MainWindow::decreaseQuakeHeight()
+{
+    adjustQuakeGeometry(0, -quakeSettings_.geometryStepPx);
+}
+
+void MainWindow::increaseQuakeWidth()
+{
+    adjustQuakeGeometry(quakeSettings_.geometryStepPx, 0);
+}
+
+void MainWindow::decreaseQuakeWidth()
+{
+    adjustQuakeGeometry(-quakeSettings_.geometryStepPx, 0);
+}
+
+void MainWindow::resetQuakeGeometry()
+{
+    if (!quakeSettings_.enabled) {
+        return;
+    }
+    quakeSettings_.width = 100;
+    quakeSettings_.widthUnit = QuakeModeSettings::DimensionUnit::Percent;
+    quakeSettings_.height = 50;
+    quakeSettings_.heightUnit = QuakeModeSettings::DimensionUnit::Percent;
+    quakeSettings_.alignment = QuakeModeSettings::HorizontalAlignment::Center;
+    setQuakeModeSettings(quakeSettings_);
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)

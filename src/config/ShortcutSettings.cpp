@@ -25,6 +25,18 @@ QList<ShortcutDefinition> ShortcutSettings::definitions()
          QKeySequence()},
         {QStringLiteral("quitApplication"), QObject::tr("Quit application"),
          QKeySequence(QKeySequence::Quit)},
+        {QStringLiteral("toggleQuakeMode"), QObject::tr("Toggle Quake mode (global)"),
+         QKeySequence(Qt::Key_F12), true},
+        {QStringLiteral("quakeIncreaseHeight"), QObject::tr("Quake mode: increase height"),
+         QKeySequence(QStringLiteral("Ctrl+Alt+Up"))},
+        {QStringLiteral("quakeDecreaseHeight"), QObject::tr("Quake mode: decrease height"),
+         QKeySequence(QStringLiteral("Ctrl+Alt+Down"))},
+        {QStringLiteral("quakeIncreaseWidth"), QObject::tr("Quake mode: increase width"),
+         QKeySequence(QStringLiteral("Ctrl+Alt+Right"))},
+        {QStringLiteral("quakeDecreaseWidth"), QObject::tr("Quake mode: decrease width"),
+         QKeySequence(QStringLiteral("Ctrl+Alt+Left"))},
+        {QStringLiteral("quakeResetGeometry"), QObject::tr("Quake mode: reset geometry"),
+         QKeySequence(QStringLiteral("Ctrl+Alt+0"))},
     };
 }
 
@@ -59,6 +71,10 @@ QHash<QString, QKeySequence> ShortcutSettings::load(QSettings &settings)
         }
     }
     settings.endGroup();
+    const QKeySequence globalToggle = result.value(QStringLiteral("toggleQuakeMode"));
+    if (!globalToggle.isEmpty() && globalToggle.count() != 1) {
+        result.insert(QStringLiteral("toggleQuakeMode"), QKeySequence(Qt::Key_F12));
+    }
     return result;
 }
 
@@ -94,6 +110,13 @@ bool ShortcutSettings::validate(const QHash<QString, QKeySequence> &sequences,
             items.at(first).id, items.at(first).defaultSequence);
         if (firstSequence.isEmpty()) {
             continue;
+        }
+        if (items.at(first).id == QStringLiteral("toggleQuakeMode")
+            && firstSequence.count() != 1) {
+            if (error) {
+                *error = QObject::tr("The global Quake shortcut must be a single key combination.");
+            }
+            return false;
         }
 
         for (qsizetype second = first + 1; second < items.size(); ++second) {

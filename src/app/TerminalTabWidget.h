@@ -30,4 +30,5 @@ private:
     MiddleClickTabBar *tabBar_ = nullptr;
     QAction *nextTabAction_ = nullptr;
     QAction *previousTabAction_ = nullptr;
+    bool restoringPinnedPage_ = false;
 };

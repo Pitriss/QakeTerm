@@ -12,11 +12,54 @@ The initial code separates:
 
 The core should continue to own profile, tab and session policy. QTermWidget-specific calls should remain behind the terminal adapter/factory so a future session runtime can be introduced without spreading engine dependencies through the UI.
 
+
+## Quake mode and desktop global shortcuts
+
+Quake mode reuses the main `QMainWindow`, tab widget and existing terminal
+pages. It changes the top-level window flags to frameless and always-on-top,
+then animates the window geometry above the selected display and back on X11.
+Hiding the window does not remove tabs or stop their shell processes.
+
+Application settings for Quake mode are stored in the `quake` group of the
+existing `ui.ini`: enabled state, width and height values/units, horizontal
+alignment, monitor name, Follow mouse, animation duration and geometry step.
+The selected display is resolved when the window is shown. Follow mouse does
+not move a visible window when the pointer crosses displays.
+
+The global toggle uses XGrabKey on X11 and
+`org.freedesktop.portal.GlobalShortcuts` over the session D-Bus on Wayland. The
+portal is optional at runtime and does not add a KDE Frameworks dependency. If
+neither backend can register the shortcut, QakeTerm keeps the window visible so
+the user cannot lose the only way to reveal it. Geometry shortcuts are ordinary
+window-scoped Qt actions and are configurable alongside the global toggle in
+`ui.ini`.
+
+On Wayland, the compositor controls top-level window placement. QakeTerm can
+still show/hide the window and request activation, but ordinary Qt APIs cannot
+guarantee top-edge positioning or a slide animation. X11 provides the geometry
+control required for the full drop-down effect.
+
 ## Terminal profiles
 
 A profile defines shell executable, argument vector, working directory, environment overrides, terminal color scheme, optional background image and display mode, font and scrollback. If the profile does not specify an image, QakeTerm detects the optional `Wallpaper=` entry in the selected `.colorscheme` file. An explicit profile image takes precedence. Arguments are tokenized into an argv list; do not concatenate them into a shell command string. Environment overrides are merged with the current process environment.
 
 The toolbar profile selector chooses defaults for newly created tabs. A tab context-menu action can apply another profile to an existing terminal: color scheme, background image, font and scrollback are updated in place. The existing shell, its arguments, working directory and environment are not restarted or changed; those launch settings apply only to new terminals. Profile metadata and automatic tab-title settings are updated for the selected tab. Tabs using the System theme continue to follow later application palette changes; explicit QTermWidget/Konsole schemes are not overwritten by those changes.
+
+## Settings page
+
+Application-wide configuration is grouped into a closable Settings page inside the
+main tab collection. A persistent gear action in the bottom toolbar opens the
+page; if it is already open, the action activates it. Reopening a closed Settings
+page inserts it at index zero. The page is marked as a special tab so Ctrl+Tab and
+Ctrl+Shift+Tab skip it, and tab reordering restores it to the first position.
+The horizontal side-button panel keeps the Settings page represented as its own
+first row while the bottom gear remains available as the stable entry point.
+
+The Settings page uses internal sections for Profiles, Quake mode, Keyboard
+shortcuts, Appearance, Tabs and General. Existing profile and shortcut editors remain
+reusable components while their entry points move out of the main menu and into
+this settings surface. Settings and terminal pages share the same outer tab
+collection, but Settings never owns or starts a terminal process.
 
 ## Multiline paste confirmation
 
@@ -25,9 +68,9 @@ checkbox to that specific dialog through an application event filter, without
 replacing the terminal's clipboard or bracketed-paste implementation. Selecting
 **Do not ask again** and accepting the paste disables future prompts and stores
 `ui/confirmMultilinePaste=false` in `ui.ini`. Declining the paste does not change
-the preference. The **Settings -> Confirm multiline paste** action re-enables
-or disables confirmation for all existing terminals and controls newly created
-terminals. Confirmation is enabled by default.
+the preference. The **Settings -> General** checkbox re-enables or disables confirmation for
+all existing terminals and controls newly created terminals. Confirmation is
+enabled by default.
 
 ## Application theme inheritance
 
@@ -62,8 +105,8 @@ page widgets, then requests the native tab-bar move after the Drop event has
 finished. This keeps page identity and running terminal state attached to the
 tab while the panel follows the resulting `tabMoved` signal. Window-scoped
 actions create and cycle tabs even when focus is inside a terminal widget or
-the sibling side-button panel. Application shortcuts are editable from
-**Settings -> Keyboard shortcuts…** and stored in the `shortcuts` group of
+the sibling side-button panel. Application shortcuts are editable from the **Settings -> Keyboard shortcuts**
+section and stored in the `shortcuts` group of
 `ui.ini` using portable `QKeySequence` text. The defaults are `Ctrl+T` for a
 new tab, `Ctrl+Tab` / `Ctrl+Shift+Tab` for next/previous tab, `Ctrl+Shift+W`
 to close the current tab and `F2` to rename it. `Ctrl+W` remains available to

@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - 'v*'
   pull_request:
   workflow_dispatch:
 
@@ -12,18 +14,69 @@ permissions:
 
 jobs:
   debian-13:
-    name: Debian 13 / Qt 6 / QTermWidget
+    name: Debian 13 / ${{ matrix.arch }} / build, test and package
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+          - arch: arm64
+            platform: linux/arm64
+
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Build and test in Debian 13
+      - name: Enable ARM emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Prepare package output directory
+        run: mkdir -p "$RUNNER_TEMP/qaketerm-debs"
+
+      - name: Build, test and create Debian package
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/workspace" -w /workspace debian:trixie sh -ec '
-            apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential cmake qt6-base-dev libqtermwidget-dev
-            cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-            cmake --build build/ci --parallel 2
-            ctest --test-dir build/ci --output-on-failure
-          '
+          docker run --rm \
+            --platform "${{ matrix.platform }}" \
+            -e EXPECTED_ARCH="$EXPECTED_ARCH" \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -v "$RUNNER_TEMP/qaketerm-debs:/out" \
+            -w /workspace \
+            debian:trixie sh -ec '
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                build-essential cmake debhelper-compat fakeroot qt6-base-dev libx11-dev libqtermwidget-dev
+              DEB_BUILD_OPTIONS=parallel=2 dpkg-buildpackage -b -us -uc
+              packages=$(find / -maxdepth 1 -type f -name "qaketerm_*_*.deb" -print)
+              test -n "$packages"
+              for package in $packages; do
+                package_arch=$(dpkg-deb -f "$package" Architecture)
+                test "$package_arch" = "$EXPECTED_ARCH"
+                dpkg-deb --info "$package"
+                apt-get install -y --no-install-recommends "$package"
+                test -x /usr/bin/qaketerm
+                test -f /usr/share/applications/io.github.pitriss.qaketerm.desktop
+                installed_arch=$(dpkg-query -W -f="\${Architecture}" qaketerm)
+                test "$installed_arch" = "$EXPECTED_ARCH"
+                ldd_output=$(ldd /usr/bin/qaketerm)
+                case "$ldd_output" in
+                  *"not found"*) echo "$ldd_output" >&2; exit 1 ;;
+                esac
+                cp "$package" /out/
+              done
+              test -n "$(find /out -maxdepth 1 -type f -name "qaketerm_*_*.deb" -print -quit)"
+            '
+
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: qaketerm-debian13-${{ matrix.arch }}
+          path: ${{ runner.temp }}/qaketerm-debs/*.deb
+          if-no-files-found: error
+          retention-days: 30

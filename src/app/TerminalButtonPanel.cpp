@@ -25,6 +25,20 @@ namespace {
 
 constexpr auto TabIndexMimeType = "application/x-qaketerm-tab-index";
 
+bool isMovableTabMime(const QMimeData *mime, const TerminalTabWidget *tabs)
+{
+    if (!mime || !tabs || !mime->hasFormat(QString::fromLatin1(TabIndexMimeType))) {
+        return false;
+    }
+    bool ok = false;
+    const int from = mime->data(QString::fromLatin1(TabIndexMimeType)).toInt(&ok);
+    if (!ok || from < 0 || from >= tabs->count()) {
+        return false;
+    }
+    const QWidget *source = tabs->widget(from);
+    return source && !source->property("qaketermSpecialPage").toBool();
+}
+
 class DragToolButton final : public QToolButton
 {
 public:
@@ -109,6 +123,7 @@ public:
     }
 
     std::function<void(int)> dropCallback;
+    std::function<bool(const QMimeData *)> canDropCallback;
 
 protected:
     bool event(QEvent *event) override
@@ -118,6 +133,10 @@ protected:
             || event->type() == QEvent::Drop) {
             auto *drop = static_cast<QDropEvent *>(event);
             if (drop->mimeData()->hasFormat(QString::fromLatin1(TabIndexMimeType))) {
+                if (canDropCallback && !canDropCallback(drop->mimeData())) {
+                    drop->ignore();
+                    return true;
+                }
                 if (event->type() == QEvent::Drop) {
                     bool ok = false;
                     const int from = drop->mimeData()
@@ -182,6 +201,10 @@ protected:
 
     void mouseMoveEvent(QMouseEvent *event) override
     {
+        if (property("qaketermSpecialPage").toBool()) {
+            QToolButton::mouseMoveEvent(event);
+            return;
+        }
         if (event->buttons().testFlag(Qt::LeftButton) && !dragStarted_
             && (event->position().toPoint() - pressPosition_).manhattanLength()
                 >= QApplication::startDragDistance()) {
@@ -281,6 +304,9 @@ public:
             emit owner_->closeTabRequested(index_);
         });
         button_->dropCallback = [this](int from) { owner_->reorderTab(from, index_); };
+        button_->canDropCallback = [this](const QMimeData *mime) {
+            return isMovableTabMime(mime, owner_->tabs_);
+        };
         setActiveStyle(owner_->style());
     }
 
@@ -289,6 +315,9 @@ public:
         index_ = index;
         button_->setTabIndex(index);
         button_->setProperty("qaketermPanelTabIndex", index);
+        const QWidget *page = owner_->tabs_ ? owner_->tabs_->widget(index) : nullptr;
+        button_->setProperty("qaketermSpecialPage",
+                             page && page->property("qaketermSpecialPage").toBool());
     }
 
     int index() const { return index_; }
@@ -355,6 +384,11 @@ protected:
                 || event->type() == QEvent::Drop) {
                 auto *drop = static_cast<QDropEvent *>(event);
                 if (drop->mimeData()->hasFormat(QString::fromLatin1(TabIndexMimeType))) {
+                    if (button_->canDropCallback
+                        && !button_->canDropCallback(drop->mimeData())) {
+                        drop->ignore();
+                        return true;
+                    }
                     if (event->type() == QEvent::Drop) {
                         bool ok = false;
                         const int from = drop->mimeData()
@@ -543,6 +577,10 @@ bool TerminalButtonPanel::eventFilter(QObject *watched, QEvent *event)
         if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove) {
             auto *drag = static_cast<QDropEvent *>(event);
             if (drag->mimeData()->hasFormat(QString::fromLatin1(TabIndexMimeType))) {
+                if (!isMovableTabMime(drag->mimeData(), tabs_)) {
+                    drag->ignore();
+                    return true;
+                }
                 drag->setDropAction(Qt::MoveAction);
                 drag->accept();
                 return true;
@@ -550,6 +588,10 @@ bool TerminalButtonPanel::eventFilter(QObject *watched, QEvent *event)
         } else if (event->type() == QEvent::Drop) {
             auto *drop = static_cast<QDropEvent *>(event);
             if (drop->mimeData()->hasFormat(QString::fromLatin1(TabIndexMimeType))) {
+                if (!isMovableTabMime(drop->mimeData(), tabs_)) {
+                    drop->ignore();
+                    return true;
+                }
                 bool ok = false;
                 const int from = drop->mimeData()->data(QString::fromLatin1(TabIndexMimeType))
                                      .toInt(&ok);
@@ -613,6 +655,17 @@ void TerminalButtonPanel::reorderTab(int from, int to)
     if (!tabs_ || from < 0 || from >= tabs_->count() || to < 0 || to >= tabs_->count()
         || from == to) {
         return;
+    }
+    QWidget *source = tabs_->widget(from);
+    if (source && source->property("qaketermSpecialPage").toBool()) {
+        return;
+    }
+    QWidget *target = tabs_->widget(to);
+    if (target && target->property("qaketermSpecialPage").toBool()) {
+        to = qMin(1, tabs_->count() - 1);
+        if (from == to) {
+            return;
+        }
     }
 
     // Keep page identity stable and perform the actual move after the Drop

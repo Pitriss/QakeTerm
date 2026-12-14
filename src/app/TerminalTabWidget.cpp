@@ -564,6 +564,25 @@ TerminalTabWidget::TerminalTabWidget(QWidget *parent)
     tabBar_ = new MiddleClickTabBar(
         [this](int index) { emit tabCloseRequested(index); }, this);
     setTabBar(tabBar_);
+    connect(tabBar_, &QTabBar::tabMoved, this, [this](int, int) {
+        if (restoringPinnedPage_) {
+            return;
+        }
+        QTimer::singleShot(0, this, [this] {
+            if (restoringPinnedPage_) {
+                return;
+            }
+            for (int index = 1; index < count(); ++index) {
+                QWidget *page = widget(index);
+                if (page && page->property("qaketermSpecialPage").toBool()) {
+                    restoringPinnedPage_ = true;
+                    tabBar_->moveTab(index, 0);
+                    restoringPinnedPage_ = false;
+                    break;
+                }
+            }
+        });
+    });
 
     nextTabAction_ = new QAction(tr("Next tab"), this);
     nextTabAction_->setObjectName(QStringLiteral("nextTabAction"));
@@ -571,8 +590,14 @@ TerminalTabWidget::TerminalTabWidget(QWidget *parent)
     nextTabAction_->setShortcutContext(Qt::WindowShortcut);
     addAction(nextTabAction_);
     connect(nextTabAction_, &QAction::triggered, this, [this] {
-        if (count() > 1) {
-            setCurrentIndex((currentIndex() + 1) % count());
+        const int pageCount = count();
+        for (int step = 1; step <= pageCount; ++step) {
+            const int candidate = (currentIndex() + step) % pageCount;
+            QWidget *page = widget(candidate);
+            if (page && !page->property("qaketermSpecialPage").toBool()) {
+                setCurrentIndex(candidate);
+                return;
+            }
         }
     });
 
@@ -582,8 +607,14 @@ TerminalTabWidget::TerminalTabWidget(QWidget *parent)
     previousTabAction_->setShortcutContext(Qt::WindowShortcut);
     addAction(previousTabAction_);
     connect(previousTabAction_, &QAction::triggered, this, [this] {
-        if (count() > 1) {
-            setCurrentIndex((currentIndex() + count() - 1) % count());
+        const int pageCount = count();
+        for (int step = 1; step <= pageCount; ++step) {
+            const int candidate = (currentIndex() - step + pageCount * 2) % pageCount;
+            QWidget *page = widget(candidate);
+            if (page && !page->property("qaketermSpecialPage").toBool()) {
+                setCurrentIndex(candidate);
+                return;
+            }
         }
     });
 }

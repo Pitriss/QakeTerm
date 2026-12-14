@@ -12,6 +12,7 @@ struct ShortcutDefinition
     QString id;
     QString label;
     QKeySequence defaultSequence;
+    bool global = false;
 };
 
 class ShortcutSettings final

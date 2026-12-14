@@ -1,3 +1,5 @@
+find_package(X11 QUIET)
+
 add_executable(qaketerm
     main.cpp
     app/MainWindow.cpp
@@ -16,6 +18,8 @@ add_executable(qaketerm
     app/ProfileDialog.h
     app/ShortcutSettingsDialog.cpp
     app/ShortcutSettingsDialog.h
+    app/SettingsPage.cpp
+    app/SettingsPage.h
     app/TabTitleSettingsWidget.cpp
     app/TabTitleSettingsWidget.h
     config/ColorSchemeCatalog.cpp
@@ -28,6 +32,10 @@ add_executable(qaketerm
     config/ProfileStore.h
     config/ShortcutSettings.cpp
     config/ShortcutSettings.h
+    config/QuakeModeSettings.cpp
+    config/QuakeModeSettings.h
+    platform/GlobalShortcutManager.cpp
+    platform/GlobalShortcutManager.h
     terminal/TerminalWidgetFactory.cpp
     terminal/TerminalWidgetFactory.h
     terminal/ShellIntegration.cpp
@@ -42,8 +50,14 @@ target_include_directories(qaketerm
 target_link_libraries(qaketerm
     PRIVATE
         Qt6::Widgets
+        Qt6::DBus
         qtermwidget6
 )
+
+if(X11_FOUND)
+    target_link_libraries(qaketerm PRIVATE X11::X11)
+    target_compile_definitions(qaketerm PRIVATE QAKETERM_HAVE_X11=1)
+endif()
 
 target_compile_definitions(qaketerm
     PRIVATE

@@ -29,6 +29,18 @@ private slots:
         QCOMPARE(values.value(QStringLiteral("quitApplication")),
                  QKeySequence(QKeySequence::Quit));
         QVERIFY(values.value(QStringLiteral("manageProfiles")).isEmpty());
+        QCOMPARE(values.value(QStringLiteral("toggleQuakeMode")),
+                 QKeySequence(Qt::Key_F12));
+        QCOMPARE(values.value(QStringLiteral("quakeIncreaseHeight")),
+                 QKeySequence(QStringLiteral("Ctrl+Alt+Up")));
+        QCOMPARE(values.value(QStringLiteral("quakeDecreaseHeight")),
+                 QKeySequence(QStringLiteral("Ctrl+Alt+Down")));
+        QCOMPARE(values.value(QStringLiteral("quakeIncreaseWidth")),
+                 QKeySequence(QStringLiteral("Ctrl+Alt+Right")));
+        QCOMPARE(values.value(QStringLiteral("quakeDecreaseWidth")),
+                 QKeySequence(QStringLiteral("Ctrl+Alt+Left")));
+        QCOMPARE(values.value(QStringLiteral("quakeResetGeometry")),
+                 QKeySequence(QStringLiteral("Ctrl+Alt+0")));
         QVERIFY(ShortcutSettings::validate(values));
     }
 
@@ -99,6 +111,16 @@ private slots:
                       QKeySequence(QStringLiteral("Ctrl+K, Ctrl+C")));
         values.insert(QStringLiteral("closeCurrentTab"), QKeySequence(QStringLiteral("Ctrl+K")));
         QVERIFY(!ShortcutSettings::validate(values, &error));
+    }
+
+    void globalShortcutMustBeSingleChord()
+    {
+        auto values = ShortcutSettings::defaults();
+        values.insert(QStringLiteral("toggleQuakeMode"),
+                      QKeySequence(QStringLiteral("Ctrl+K, Ctrl+Q")));
+        QString error;
+        QVERIFY(!ShortcutSettings::validate(values, &error));
+        QVERIFY(error.contains(QStringLiteral("single key combination")));
     }
 
     void emptyShortcutsDoNotConflict()

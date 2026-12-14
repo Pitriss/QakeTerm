@@ -142,6 +142,34 @@ private slots:
         QCOMPARE(tabs.currentIndex(), 0);
     }
 
+    void settingsPageStaysFirstAndIsSkippedByNavigation()
+    {
+        TerminalTabWidget tabs;
+        auto *settingsPage = new QWidget;
+        settingsPage->setProperty("qaketermSpecialPage", true);
+        auto *firstPage = new QWidget;
+        auto *secondPage = new QWidget;
+        tabs.insertTab(0, settingsPage, QStringLiteral("Settings"));
+        tabs.addTab(firstPage, QStringLiteral("First"));
+        tabs.addTab(secondPage, QStringLiteral("Second"));
+
+        QAction *nextAction = tabs.findChild<QAction *>(QStringLiteral("nextTabAction"));
+        QAction *previousAction = tabs.findChild<QAction *>(QStringLiteral("previousTabAction"));
+        QVERIFY(nextAction);
+        QVERIFY(previousAction);
+
+        tabs.setCurrentIndex(0);
+        nextAction->trigger();
+        QCOMPARE(tabs.currentWidget(), firstPage);
+        previousAction->trigger();
+        QCOMPARE(tabs.currentWidget(), secondPage);
+
+        tabs.nativeTabBar()->moveTab(1, 0);
+        QTRY_COMPARE(tabs.widget(0), settingsPage);
+        QCOMPARE(tabs.widget(1), firstPage);
+        QCOMPARE(tabs.widget(2), secondPage);
+    }
+
     void middleClickEmitsClickedTabIndex()
     {
         TerminalTabWidget tabs;

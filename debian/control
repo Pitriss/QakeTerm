@@ -6,6 +6,7 @@ Build-Depends:
  debhelper-compat (= 13),
  cmake,
  qt6-base-dev,
+ libx11-dev,
  libqtermwidget-dev
 Standards-Version: 4.7.2
 Rules-Requires-Root: no

@@ -128,7 +128,7 @@ used as a fallback.
 
 ## Tab appearance
 
-Global tab-title settings are available from **View -> Tab title settings** and
+Global tab-title settings are available from **Settings -> Appearance -> Tab title settings** and
 are stored in `ui.ini`. They select the button/tab label source, path format and
 which fields appear in the tooltip. Supported label sources are:
 

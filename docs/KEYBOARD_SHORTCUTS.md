@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-Application shortcuts can be edited from **Settings -> Keyboard shortcuts…**.
+Application shortcuts can be edited from the **Settings -> Keyboard shortcuts** section.
 The editor shows the current sequence for each action, provides a per-action
 Clear button, and can restore all defaults. Empty sequences disable their
 associated action. Application shortcuts take precedence over terminal input

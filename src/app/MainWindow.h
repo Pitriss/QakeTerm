@@ -4,13 +4,19 @@
 #include "TerminalTabWidget.h"
 #include "TerminalButtonPanel.h"
 #include "MultilinePasteConfirmationFilter.h"
+#include "SettingsPage.h"
 #include "../config/TabTitleSettings.h"
 #include "../config/ShortcutSettings.h"
+#include "../config/QuakeModeSettings.h"
+#include "../platform/GlobalShortcutManager.h"
 
 #include <QMainWindow>
+#include <QDBusConnection>
 #include <QList>
 #include <QHash>
 #include <QTabWidget>
+#include <QPointer>
+#include <QRect>
 
 class QAction;
 class QActionGroup;
@@ -22,30 +28,43 @@ class QPoint;
 class QWidget;
 class QTermWidget;
 class QTimer;
+class QToolBar;
+class QPropertyAnimation;
+class QScreen;
+class QShowEvent;
 
 class MainWindow final : public QMainWindow
 {
     Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
+    explicit MainWindow(QWidget *parent = nullptr,
+                        QDBusConnection portalBus = QDBusConnection::sessionBus());
 
 protected:
     void changeEvent(QEvent *event) override;
+    void showEvent(QShowEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
     void openNewTerminal();
     void closeTerminal(int index);
     void manageProfiles();
-    void setTabPositionFromAction(QAction *action);
-    void setSideTabLayoutFromAction(QAction *action);
-    void setTabCloseButtonModeFromAction(QAction *action);
+    void openSettingsTab();
+    void setTabPosition(int position);
+    void setSideTabLayout(bool horizontal);
+    void setTabCloseButtonMode(int mode);
     void setConfirmMultilinePasteEnabled(bool enabled);
     void editTerminalPadding();
     void editTabTitleSettings();
     void editKeyboardShortcuts();
     void renameCurrentTab();
+    void toggleQuakeMode();
+    void increaseQuakeHeight();
+    void decreaseQuakeHeight();
+    void increaseQuakeWidth();
+    void decreaseQuakeWidth();
+    void resetQuakeGeometry();
 
 private:
     void populateProfileSelector();
@@ -55,7 +74,6 @@ private:
     void setTerminalPadding(int padding);
     void saveTabPosition(QTabWidget::TabPosition position);
     void saveSideTabLayout(bool horizontal);
-    void updateSideTabTextActions();
     void applyTabPresentation();
     void saveSidePanelWidth(int width);
     void showTabContextMenu(int index, const QPoint &globalPosition);
@@ -64,6 +82,16 @@ private:
     void useAutomaticTabTitle(int index);
     void updateTerminalTitle(QTermWidget *terminal, QWidget *page);
     void refreshTerminalTitles();
+    void setQuakeModeSettings(const QuakeModeSettings &settings);
+    void applyQuakeWindowMode();
+    void updateGlobalShortcutRegistration();
+    QScreen *selectedQuakeScreen() const;
+    QRect quakeTargetGeometry(QScreen *screen) const;
+    void showQuakeWindow(bool animate = true);
+    void hideQuakeWindow(bool animate = true);
+    void animateQuakeGeometry(const QRect &target, bool hideWhenFinished);
+    void adjustQuakeGeometry(int widthDelta, int heightDelta);
+    bool isWaylandSession() const;
     TerminalTitleData collectTerminalTitleData(QTermWidget *terminal,
                                                const TerminalProfile &profile) const;
 
@@ -73,10 +101,8 @@ private:
     TerminalButtonPanel *sideButtonPanel_ = nullptr;
     QSplitter *splitter_ = nullptr;
     QComboBox *profileSelector_ = nullptr;
-    QActionGroup *tabPositionActions_ = nullptr;
-    QActionGroup *sideTabTextActions_ = nullptr;
-    QMenu *sideTabTextMenu_ = nullptr;
-    QActionGroup *tabCloseButtonActions_ = nullptr;
+    SettingsPage *settingsPage_ = nullptr;
+    QToolBar *settingsToolBar_ = nullptr;
     QAction *newTabAction_ = nullptr;
     QAction *closeCurrentTabAction_ = nullptr;
     QAction *quitAction_ = nullptr;
@@ -86,6 +112,22 @@ private:
     QAction *editKeyboardShortcutsAction_ = nullptr;
     QAction *renameCurrentTabAction_ = nullptr;
     QAction *confirmMultilinePasteAction_ = nullptr;
+    QAction *toggleQuakeModeAction_ = nullptr;
+    QAction *quakeIncreaseHeightAction_ = nullptr;
+    QAction *quakeDecreaseHeightAction_ = nullptr;
+    QAction *quakeIncreaseWidthAction_ = nullptr;
+    QAction *quakeDecreaseWidthAction_ = nullptr;
+    QAction *quakeResetGeometryAction_ = nullptr;
+    GlobalShortcutManager *globalShortcutManager_ = nullptr;
+    QPointer<QPropertyAnimation> quakeAnimation_;
+    QPointer<QScreen> activeQuakeScreen_;
+    QuakeModeSettings quakeSettings_;
+    Qt::WindowFlags normalWindowFlags_;
+    QRect normalWindowGeometry_;
+    bool quakeWindowFlagsApplied_ = false;
+    bool quakeInitialGeometryApplied_ = false;
+    bool quakeStartupHidePending_ = false;
+    bool quakeTargetVisible_ = true;
     QHash<QString, QKeySequence> shortcutSequences_;
     MultilinePasteConfirmationFilter *multilinePasteConfirmationFilter_ = nullptr;
     int terminalPadding_ = 6;

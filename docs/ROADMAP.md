@@ -10,13 +10,22 @@
 6. Persistent PTY/session runtime and verified GUI crash recovery.
 
 The current baseline implements profile-driven QTermWidget terminals, tab placement,
-horizontal side-button-panel navigation on both edges, profile background images and automatic
-shell-title display. Persistent PTY ownership, crash recovery, tab lock/EOF
-protection and read-only mode remain P0 work.
+horizontal side-button-panel navigation on both edges, profile background images,
+automatic shell-title display, a closable Settings tab and configurable shortcuts.
+Persistent PTY ownership, crash recovery, tab lock/EOF protection and read-only
+mode remain P0 work.
+
+## P0: Quake mode and desktop workflow
+
+- [x] Refactor application configuration into the closable Settings tab with internal sections.
+- [x] Animated top-edge drop-down mode on X11 with an X11 global key grab; Wayland uses XDG Desktop Portal for the global toggle and remains compositor-positioned.
+- [x] Configurable geometry, animation speed, monitor selection and Follow mouse behavior.
+- [x] Geometry adjustment shortcuts.
+- [ ] Optional system-tray integration with click-to-toggle behavior.
+- [x] Debian 13 amd64 and arm64 package/test CI configuration; hosted runs still require verification.
 
 ## P1: desktop integration and monitoring
 
-- Plasma 6 D-Bus API, global shortcut and Yakuake-style drop-down behavior.
 - System tray and optional autostart.
 - CPU/RAM tooltip based on the complete verified process tree.
 - Split terminal views.

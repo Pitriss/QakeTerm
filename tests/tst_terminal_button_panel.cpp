@@ -7,6 +7,7 @@
 #include <QMimeData>
 #include <QProxyStyle>
 #include <QSignalSpy>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QTabBar>
 #include <QToolButton>
@@ -332,6 +333,88 @@ private slots:
         QCOMPARE(panelButton(*panel, 0)->text(), QStringLiteral("Second"));
         QCOMPARE(panelButton(*panel, 1)->text(), QStringLiteral("Third"));
         QCOMPARE(panelButton(*panel, 2)->text(), QStringLiteral("First"));
+    }
+
+    void settingsPageRemainsFirstAndCannotBeDragged()
+    {
+        TerminalTabWidget tabs;
+        auto *settingsPage = new QWidget;
+        settingsPage->setProperty("qaketermSpecialPage", true);
+        QWidget *firstPage = new QWidget;
+        QWidget *secondPage = new QWidget;
+        tabs.insertTab(0, settingsPage, QStringLiteral("Settings"));
+        tabs.addTab(firstPage, QStringLiteral("First"));
+        tabs.addTab(secondPage, QStringLiteral("Second"));
+
+        TerminalButtonPanel panel;
+        panel.setTabWidget(&tabs);
+        panel.resize(240, 360);
+        panel.show();
+        QCoreApplication::processEvents();
+
+        QToolButton *settingsButton = panelButton(panel, 0);
+        QToolButton *firstButton = panelButton(panel, 1);
+        QToolButton *secondButton = panelButton(panel, 2);
+        QVERIFY(settingsButton && firstButton && secondButton);
+        QVERIFY(settingsButton->property("qaketermSpecialPage").toBool());
+
+        QSignalSpy movedSpy(tabs.nativeTabBar(), &QTabBar::tabMoved);
+        QVERIFY(movedSpy.isValid());
+        QMimeData mime;
+        mime.setData(QStringLiteral("application/x-qaketerm-tab-index"), QByteArrayLiteral("0"));
+        const QPoint firstButtonCenter = firstButton->rect().center();
+        QDragEnterEvent settingsSourceEnter(firstButtonCenter, Qt::MoveAction, &mime,
+                                            Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(firstButton, &settingsSourceEnter);
+        QVERIFY(!settingsSourceEnter.isAccepted());
+        QDragMoveEvent settingsSourceMove(firstButtonCenter, Qt::MoveAction, &mime,
+                                          Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(firstButton, &settingsSourceMove);
+        QVERIFY(!settingsSourceMove.isAccepted());
+        QDropEvent settingsSourceDrop(QPointF(firstButtonCenter), Qt::MoveAction,
+                                      &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(firstButton, &settingsSourceDrop);
+        QVERIFY(!settingsSourceDrop.isAccepted());
+
+        QScrollArea *scrollArea = panel.findChild<QScrollArea *>();
+        QVERIFY(scrollArea);
+        QWidget *viewport = scrollArea->viewport();
+        const QPoint viewportCenter = viewport->rect().center();
+        QDragEnterEvent settingsViewportEnter(viewportCenter, Qt::MoveAction, &mime,
+                                              Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(viewport, &settingsViewportEnter);
+        QVERIFY(!settingsViewportEnter.isAccepted());
+        QDragMoveEvent settingsViewportMove(viewportCenter, Qt::MoveAction, &mime,
+                                            Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(viewport, &settingsViewportMove);
+        QVERIFY(!settingsViewportMove.isAccepted());
+        QDropEvent settingsViewportDrop(QPointF(viewportCenter), Qt::MoveAction,
+                                        &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(viewport, &settingsViewportDrop);
+        QVERIFY(!settingsViewportDrop.isAccepted());
+
+        QCoreApplication::processEvents();
+        QCOMPARE(movedSpy.count(), 0);
+        QCOMPARE(tabs.widget(0), settingsPage);
+
+        mime.setData(QStringLiteral("application/x-qaketerm-tab-index"), QByteArrayLiteral("2"));
+        const QPoint settingsButtonCenter = settingsButton->rect().center();
+        QDragEnterEvent settingsTargetEnter(settingsButtonCenter, Qt::MoveAction, &mime,
+                                            Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(settingsButton, &settingsTargetEnter);
+        QVERIFY(settingsTargetEnter.isAccepted());
+        QDragMoveEvent settingsTargetMove(settingsButtonCenter, Qt::MoveAction, &mime,
+                                          Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(settingsButton, &settingsTargetMove);
+        QVERIFY(settingsTargetMove.isAccepted());
+        QDropEvent settingsTargetDrop(QPointF(settingsButtonCenter), Qt::MoveAction,
+                                      &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(settingsButton, &settingsTargetDrop);
+        QVERIFY(settingsTargetDrop.isAccepted());
+        QTRY_COMPARE(movedSpy.count(), 1);
+        QCOMPARE(tabs.widget(0), settingsPage);
+        QCOMPARE(tabs.widget(1), secondPage);
+        QCOMPARE(tabs.widget(2), firstPage);
     }
 
     void buttonsUseTheActiveQtStyle()

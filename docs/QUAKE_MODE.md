@@ -1,0 +1,70 @@
+# Quake mode
+
+Quake mode turns the main QakeTerm window into an optional frameless,
+always-on-top terminal that drops from the top edge of the selected display.
+It reuses the existing main window, tab collection and QTermWidget instances;
+hiding the window does not close or recreate terminal tabs or their shells.
+
+## Enable and toggle
+
+Enable **Settings -> Quake mode -> Enable Quake mode**. The preferred global
+toggle is `F12`. On X11 QakeTerm grabs the key on the root window and accounts
+for Caps Lock and Num Lock. On Wayland it registers the shortcut through the
+XDG Desktop Portal `org.freedesktop.portal.GlobalShortcuts` interface over the
+session D-Bus. The first Wayland binding may ask the desktop to approve or
+configure the shortcut. When Quake mode is enabled at startup, QakeTerm hides
+the window only after global registration succeeds. While a portal request is
+pending, and whenever registration fails, the window stays visible. It does not
+pretend that a window-scoped shortcut is global or hide the only window without
+a reliable way to show it again.
+
+The Wayland portal is optional at runtime. QakeTerm registers the reverse-DNS
+application ID `io.github.pitriss.qaketerm` before constructing `QApplication`,
+using the matching installed desktop entry. This is required by newer
+`xdg-desktop-portal` releases for unsandboxed host applications. The portal's
+activation token is passed to Qt when requesting window activation. The
+compositor still controls placement and may decline activation or geometry
+requests. QakeTerm has no mandatory KDE Frameworks dependency. The portal
+integration uses Qt DBus, supplied by Debian's `qt6-base-dev` build dependency
+and the `libqt6dbus6` runtime library.
+The X11 backend uses the optional Xlib development/runtime libraries.
+
+## Geometry
+
+Settings control width and height independently in pixels or percent, horizontal
+alignment (left, center or right), the selected monitor, and **Follow mouse**.
+Follow mouse selects the display under the pointer each time the window is
+shown; it does not move an already visible window when the pointer crosses
+displays.
+
+The animation duration is configurable from 0 to 1000 ms. Zero disables the
+slide animation. Geometry shortcuts adjust the current width or height by the
+configured pixel step; reset geometry restores full width, half height and
+center alignment. The monitor selection and Follow mouse preference are kept.
+
+## Shortcuts
+
+| Action | Default |
+| --- | --- |
+| Toggle Quake mode (global) | `F12` |
+| Increase height | `Ctrl+Alt+Up` |
+| Decrease height | `Ctrl+Alt+Down` |
+| Increase width | `Ctrl+Alt+Right` |
+| Decrease width | `Ctrl+Alt+Left` |
+| Reset geometry | `Ctrl+Alt+0` |
+
+All shortcuts are editable in **Settings -> Keyboard shortcuts**. Geometry
+shortcuts are window-scoped and active only while QakeTerm is enabled and its
+window is active. The toggle is registered globally with XGrabKey on X11 or the
+desktop portal on Wayland.
+
+## Display-system limitations
+
+On X11, QakeTerm controls the top-level window geometry and animates it above the
+selected display before sliding it into view.
+
+On Wayland, the compositor owns top-level window placement. QakeTerm can still
+register the global shortcut through the portal and show or hide the window,
+but ordinary Qt top-level window APIs cannot guarantee top-edge placement or a
+slide animation. QakeTerm reports this limitation rather than pretending that a
+compositor-controlled position was applied.

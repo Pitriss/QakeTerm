@@ -6,6 +6,7 @@
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -14,25 +15,29 @@ ShortcutSettingsDialog::ShortcutSettingsDialog(
     : QDialog(parent)
 {
     setWindowTitle(tr("Keyboard shortcuts"));
-    resize(560, 480);
+    resize(620, 680);
 
     auto *layout = new QVBoxLayout(this);
     auto *description = new QLabel(
-        tr("Application shortcuts take precedence over terminal input "
-           "while this window is active."), this);
+        tr("Window shortcuts work while QakeTerm is active. The Quake mode toggle is "
+           "registered globally through X11 or the desktop portal on Wayland."), this);
     description->setWordWrap(true);
     layout->addWidget(description);
 
-    auto *form = new QFormLayout;
+    auto *formWidget = new QWidget(this);
+    auto *form = new QFormLayout(formWidget);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
     for (const ShortcutDefinition &definition : ShortcutSettings::definitions()) {
-        auto *row = new QWidget(this);
+        auto *row = new QWidget(formWidget);
         auto *rowLayout = new QHBoxLayout(row);
         rowLayout->setContentsMargins(0, 0, 0, 0);
 
         auto *editor = new QKeySequenceEdit(row);
         editor->setObjectName(QStringLiteral("shortcutEditor_%1").arg(definition.id));
+        if (definition.global) {
+            editor->setToolTip(tr("Global shortcut registered by the active X11 or Wayland backend."));
+        }
         editor->setKeySequence(sequences.value(definition.id, definition.defaultSequence));
         auto *clearButton = new QPushButton(tr("Clear"), row);
         clearButton->setObjectName(QStringLiteral("shortcutClear_%1").arg(definition.id));
@@ -49,7 +54,11 @@ ShortcutSettingsDialog::ShortcutSettingsDialog(
         });
     }
 
-    layout->addLayout(form);
+    auto *scrollArea = new QScrollArea(this);
+    scrollArea->setObjectName(QStringLiteral("shortcutSettingsScrollArea"));
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setWidget(formWidget);
+    layout->addWidget(scrollArea, 1);
 
     validationLabel_ = new QLabel(this);
     validationLabel_->setObjectName(QStringLiteral("shortcutValidationMessage"));
