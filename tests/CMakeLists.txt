@@ -1,4 +1,5 @@
-find_path(QTERMWIDGET_TEST_INCLUDE_DIR qtermwidget.h PATH_SUFFIXES qtermwidget6 REQUIRED)
+# Use the imported qtermwidget6 target from the root find_package() for
+# every terminal-dependent test, including on the first clean configure.
 
 add_executable(qaketerm-tests
     tst_profiles.cpp
@@ -75,7 +76,6 @@ add_executable(qaketerm-color-scheme-tests
 
 target_include_directories(qaketerm-color-scheme-tests
     PRIVATE
-        ${QTERMWIDGET_TEST_INCLUDE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/config
 )
 
@@ -83,7 +83,7 @@ target_link_libraries(qaketerm-color-scheme-tests
     PRIVATE
         Qt6::Widgets
         Qt6::Test
-        ${QTERMWIDGET_TEST_LIBRARY}
+        qtermwidget6
 )
 
 add_test(NAME qaketerm-color-schemes COMMAND qaketerm-color-scheme-tests)
@@ -100,7 +100,6 @@ add_executable(qaketerm-terminal-page-tests
 
 target_include_directories(qaketerm-terminal-page-tests
     PRIVATE
-        ${QTERMWIDGET_TEST_INCLUDE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/app
 )
 
@@ -108,7 +107,7 @@ target_link_libraries(qaketerm-terminal-page-tests
     PRIVATE
         Qt6::Widgets
         Qt6::Test
-        ${QTERMWIDGET_TEST_LIBRARY}
+        qtermwidget6
 )
 
 add_test(NAME qaketerm-terminal-page COMMAND qaketerm-terminal-page-tests)
@@ -159,8 +158,6 @@ set_tests_properties(qaketerm-button-panel PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
 
-find_library(QTERMWIDGET_TEST_LIBRARY NAMES qtermwidget6 REQUIRED)
-
 add_executable(qaketerm-terminal-factory-tests
     tst_terminal_factory.cpp
     ../src/terminal/TerminalWidgetFactory.cpp
@@ -179,15 +176,13 @@ target_include_directories(qaketerm-terminal-factory-tests
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/config
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/terminal
-        ${CMAKE_CURRENT_SOURCE_DIR}/../src/config
-        ${QTERMWIDGET_TEST_INCLUDE_DIR}
 )
 
 target_link_libraries(qaketerm-terminal-factory-tests
     PRIVATE
         Qt6::Widgets
         Qt6::Test
-        ${QTERMWIDGET_TEST_LIBRARY}
+        qtermwidget6
 )
 
 add_test(NAME qaketerm-terminal-factory COMMAND qaketerm-terminal-factory-tests)
@@ -203,7 +198,6 @@ add_executable(qaketerm-multiline-paste-tests
 
 target_include_directories(qaketerm-multiline-paste-tests
     PRIVATE
-        ${QTERMWIDGET_TEST_INCLUDE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/app
 )
 
@@ -211,7 +205,7 @@ target_link_libraries(qaketerm-multiline-paste-tests
     PRIVATE
         Qt6::Widgets
         Qt6::Test
-        ${QTERMWIDGET_TEST_LIBRARY}
+        qtermwidget6
 )
 
 add_test(NAME qaketerm-multiline-paste COMMAND qaketerm-multiline-paste-tests)
@@ -272,14 +266,13 @@ target_include_directories(qaketerm-settings-page-tests
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/app
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/config
-        ${QTERMWIDGET_TEST_INCLUDE_DIR}
 )
 
 target_link_libraries(qaketerm-settings-page-tests
     PRIVATE
         Qt6::Widgets
         Qt6::Test
-        ${QTERMWIDGET_TEST_LIBRARY}
+        qtermwidget6
 )
 
 add_test(NAME qaketerm-settings-page COMMAND qaketerm-settings-page-tests)

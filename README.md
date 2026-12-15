@@ -41,7 +41,7 @@ Restoring tab metadata is not the same as preserving a running process. QakeTerm
 On Debian 13 (Trixie) and Devuan 6 (Excalibur):
 
 ```sh
-sudo apt install build-essential cmake qt6-base-dev libx11-dev libxcb1-dev libqtermwidget-dev
+sudo apt install build-essential cmake qt6-base-dev libx11-dev libxcb1-dev libqtermwidget-dev libutf8proc-dev
 ```
 
 The Debian development package is `libqtermwidget-dev`; the runtime library is `libqtermwidget6-2`. QTermWidget is the Qt 6 embeddable terminal widget from LXQt. It is the only terminal backend used by this initial implementation.
