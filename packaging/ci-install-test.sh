@@ -5,9 +5,10 @@ source /ci/ci-common.sh
 [[ $# == 3 ]] || { ci_die 'Usage: ci-install-test.sh DISTRO ARCH SOURCE_VERSION'; exit 2; }
 distro=$1 arch=$2
 ci_check_platform "$distro" "$arch"
-version=$(ci_package_version "$distro" "$3")
+version=$3
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]] || { ci_die "Invalid package version: $version"; exit 1; }
 package="/packages/qaketerm_${version}_${arch}.deb"
-(cd /packages && sha256sum --check "SHA256SUMS-${distro}-${arch}")
+(cd /packages && sha256sum --check "SHA256SUMS-${arch}")
 [[ -f "$package" ]]
 [[ "$(dpkg-deb -f "$package" Package)" == qaketerm ]]
 [[ "$(dpkg-deb -f "$package" Version)" == "$version" ]]
@@ -17,6 +18,15 @@ apt-get update
 apt-get install -y --no-install-recommends "$package" xvfb xauth xdotool dbus-x11 fonts-dejavu-core
 [[ "$(dpkg-query -W -f='${Version}' qaketerm)" == "$version" ]]
 [[ "$(dpkg-query -W -f='${Architecture}' qaketerm)" == "$arch" ]]
+if [[ "$distro" == devuan6 ]]; then
+    # The package must be usable without installing the systemd init system.
+    for init_package in systemd systemd-sysv; do
+        if [[ $(dpkg-query -W -f='${db:Status-Status}' "$init_package" 2>/dev/null || true) == installed ]]; then
+            ci_die "Unexpected init dependency: $init_package"
+            exit 1
+        fi
+    done
+fi
 test -x /usr/bin/qaketerm
 test -f /usr/share/applications/io.github.pitriss.qaketerm.desktop
 ldd_output=$(ldd /usr/bin/qaketerm)

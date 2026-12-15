@@ -62,11 +62,11 @@ Or run the project helper:
 bash tools/ci/check.sh
 ```
 
-GitHub Actions builds four native packages on version tags: Debian 13 and
-Devuan 6, each for `amd64` and `arm64`. Reusable GHCR build images are prepared
-separately, and compiler caches are restored from previous release tags.
-Each package is installed and started in a clean matching container. The
-release is published only after all four jobs pass. See [CI](docs/CI.md).
+GitHub Actions builds two native packages on version tags, one for `amd64`
+and one for `arm64`. Both are built on Debian 13 and the identical package
+bytes are installed and started in clean Debian 13 and Devuan 6 containers.
+The compiler images and caches are reused. The two tested packages are
+uploaded as workflow artifacts for explicit release publication. See [CI](docs/CI.md).
 
 ## Configuration
 

@@ -4,7 +4,8 @@ qaketerm (0.1.0-1) trixie; urgency=medium
   * Add configurable profiles, terminal tabs and inline settings editors.
   * Add terminal context menus, runtime and full profile switching.
   * Stabilize X11 Quake geometry and animation; support hide on focus loss.
-  * Build and smoke-test native amd64 and arm64 packages for Debian 13
-    and Devuan 6 using reusable GHCR images and compiler caches.
+  * Build one native package per architecture (amd64 and arm64) on
+    Debian 13 and install-test the same packages on Debian 13 and Devuan 6.
+  * Reuse GHCR build images and compiler caches.
 
  -- Pitriss <5106460+Pitriss@users.noreply.github.com>  Tue, 15 Dec 2026 10:50:00 +0100

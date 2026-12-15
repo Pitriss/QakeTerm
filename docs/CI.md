@@ -4,75 +4,75 @@ The release workflow (`.github/workflows/ci.yml`) runs only for version tags
 `vMAJOR.MINOR.PATCH`. A push to `main` does not duplicate the release build.
 Run `bash tools/ci/check.sh` locally before committing or tagging.
 
-All four builds are required for publication:
+QakeTerm has no init-system integration or mandatory systemd dependency.
+Devuan 6 (Excalibur) is based on Debian 13 (Trixie). Build once per architecture,
+and verify the *same* binary package on both distributions:
 
-| Distribution | Architecture | Native runner | Package revision suffix |
+| Architecture | Native runner | Build system | Installation tests |
 | --- | --- | --- | --- |
-| Debian 13 (Trixie) | amd64 | ubuntu-24.04 | +deb13 |
-| Debian 13 (Trixie) | arm64 | ubuntu-24.04-arm | +deb13 |
-| Devuan 6 (Excalibur) | amd64 | ubuntu-24.04 | +devuan6 |
-| Devuan 6 (Excalibur) | arm64 | ubuntu-24.04-arm | +devuan6 |
+| amd64 | ubuntu-24.04 | Debian 13 | Debian 13, Devuan 6 |
+| arm64 | ubuntu-24.04-arm | Debian 13 | Debian 13, Devuan 6 |
 
-## Prepare build images once
+No QEMU, cross-compilation, separate Devuan package, distribution suffix,
+or repeated compiler-environment installation is needed. Compatibility is
+confirmed by installation and startup tests rather than assumed from the
+shared distribution base.
 
-On `main`, run `gh workflow run build-images.yml --ref main` and wait for its
-four jobs to succeed before pushing a new release tag. The workflow reuses
-existing images if present. It does not compile QakeTerm. Force a refresh with
+## Prepare two build images once
+
+After reviewing the changes and pushing them to `main`, explicitly start the
+image preparation workflow:
+
+```sh
+gh workflow run build-images.yml --ref main
+```
+
+Wait for both image jobs to succeed before pushing a release tag. The workflow
+reuses existing images and does not compile QakeTerm. Force a refresh with
 `gh workflow run build-images.yml --ref main -f refresh=true` after security
-updates, or when a new set of build dependencies is needed.
+updates or when needed. Images are stored in `ghcr.io/<owner>/qaketerm-build`,
+keyed by architecture, Debian base, `packaging/Dockerfile.build` and
+`debian/control`. A source-only change or new version tag does not invalidate
+the image. A missing image fails the release build with preparation instructions.
+GitHub Actions needs access to the GHCR package.
 
-Images are stored in `ghcr.io/<owner>/qaketerm-build`, separately by distro,
-architecture and SHA256 of `packaging/Dockerfile.build`, `packaging/ci-bases.txt`
-and `debian/control`. A source-only change or new version tag does not change
-the recipe key. Changes to dependencies require a corresponding Dockerfile
-update and preparation of the new images. The release workflow only pulls
-prepared images; it never installs the compiler environment on each tag.
-A missing image is a hard failure with instructions to prepare it.
-
-The Devuan base is the community multi-architecture `arfshl/devuan:excalibur`
-image pinned to the index digest in `packaging/ci-bases.txt`. Update the pinned
-reference deliberately when refreshing the base. Debian uses `debian:trixie`.
-Distribution and architecture are checked inside the build and smoke-test
-containers. Images are linked to this repository by an OCI source label; GitHub
-Actions must have access to the GHCR package. Native ARM64 jobs use public
-GitHub-hosted arm64 runners and do not install QEMU.
-
-Each build uses a 512 MiB ccache, isolated by distro, architecture and actual
-build image ID. Since GitHub Actions cache scope does not reliably span distinct
-release tags, cache directories are saved as workflow artifacts for 30 days and
-restored from previous tag-triggered runs of this workflow. Cache restoration
-or upload failure does not invalidate a correct build.
+Each build uses a 512 MiB ccache isolated by architecture and actual image ID.
+Caches are restored from artifacts of previous tag-triggered runs of this
+workflow (30-day retention). Cache restoration or upload failure is non-fatal.
 
 ## Build and installation checks
 
-The release workflow verifies the tag, CMake version and Debian changelog agree.
-It exports the exact tagged Git tree, then runs `dpkg-buildpackage` with
-CMake/CTest enabled. The distribution-specific suffix and suite are applied to
-the changelog only in the temporary build copy; the source revision is not
-modified. Package metadata and SHA256 checksums are checked before upload.
+The package job exports the exact tagged Git tree and validates the tag,
+CMake version and Debian changelog. It runs `dpkg-buildpackage` with CTest
+enabled and verifies the architecture, version and package name. There is no
+rewrite of the source changelog to create distribution-specific variants.
 
-A clean container of the matching distribution installs the produced package
-and its runtime dependencies with apt. It checks dpkg metadata, the executable,
-the desktop file and `ldd`, and starts the installed QakeTerm under Xvfb with a
-fresh non-root account and D-Bus session. The smoke test requires a visible main
-window and a running process. This tests installation and startup, not the
-KWin-specific interaction of Quake mode or the correctness of every desktop
-feature. Only this runtime smoke environment is provisioned on every release.
+Two separate clean runtime containers install the resulting identical `.deb`
+with apt, check package metadata and dynamic dependencies, and launch the
+installed program under Xvfb as a fresh non-root user. The Devuan test also
+checks that the systemd init packages have not been installed. The `.deb`
+is mounted read-only and its SHA256 checksum is checked in both containers
+and again before upload. This tests installation and startup, not the
+KWin-specific interaction of Quake mode. Only runtime dependencies and smoke
+test tools are installed per release; compiler environments are reused.
 
-Artifacts are named `qaketerm-debian13-amd64`, `qaketerm-debian13-arm64`,
-`qaketerm-devuan6-amd64`, and `qaketerm-devuan6-arm64`. The final job verifies all
-four packages again and publishes them with separate SHA256SUMS files as GitHub
-release assets. For example, the first release has these package names:
+The Devuan runtime smoke test uses the community multi-architecture
+`arfshl/devuan:excalibur` image pinned in `packaging/ci-bases.txt`.
+Debian uses `debian:trixie`. Distribution and architecture are checked at
+runtime. Review the pinned image reference when refreshing it.
 
-- `qaketerm_0.1.0-1+deb13_amd64.deb`
-- `qaketerm_0.1.0-1+deb13_arm64.deb`
-- `qaketerm_0.1.0-1+devuan6_amd64.deb`
-- `qaketerm_0.1.0-1+devuan6_arm64.deb`
+## Release assets
 
-Install the matching file with `sudo apt install ./qaketerm_....deb`. No systemd
-or mandatory KDE Frameworks dependency is introduced. Qt DBus is supplied by
-`qt6-base-dev`, and `libx11-dev` and `libxcb1-dev` enable the X11 backend and
-per-monitor work-area calculation.
+Both architecture jobs must pass. Download `qaketerm-amd64` and
+`qaketerm-arm64` from the successful workflow run. The first release produces:
 
-A successful local build or tag push is not proof of a successful hosted
-release. Check the actual four package jobs and final publication job.
+- `qaketerm_0.1.0-1_amd64.deb` and `SHA256SUMS-amd64`
+- `qaketerm_0.1.0-1_arm64.deb` and `SHA256SUMS-arm64`
+
+Use the same architecture-specific package on Debian 13 or Devuan 6.
+Install it with `sudo apt install ./qaketerm_....deb`.
+
+Creating commits, pushing branches and tags, dispatching image preparation,
+and publishing GitHub Releases are explicit maintainer actions. The tag CI
+has read-only repository permissions and uploads tested artifacts; it does
+not create or update a GitHub Release itself.

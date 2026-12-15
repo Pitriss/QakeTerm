@@ -20,17 +20,15 @@ concurrency:
 jobs:
   image:
     if: github.ref == 'refs/heads/main'
-    name: ${{ matrix.distro }} / ${{ matrix.arch }} image
+    name: Debian 13 / ${{ matrix.arch }} image
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {distro: debian13, arch: amd64, runner: ubuntu-24.04}
-          - {distro: debian13, arch: arm64, runner: ubuntu-24.04-arm}
-          - {distro: devuan6, arch: amd64, runner: ubuntu-24.04}
-          - {distro: devuan6, arch: arm64, runner: ubuntu-24.04-arm}
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,14 +36,13 @@ jobs:
       - name: Prepare or reuse native build image
         env:
           GH_TOKEN: ${{ github.token }}
-          DISTRO: ${{ matrix.distro }}
           ARCH: ${{ matrix.arch }}
           REFRESH: ${{ inputs.refresh }}
         run: |
           set -euo pipefail
           source packaging/ci-common.sh
-          image=$(ci_image_ref "$DISTRO" "$ARCH")
-          base=$(ci_base_image "$DISTRO")
+          image=$(ci_image_ref "$ARCH")
+          base=$(ci_base_image debian13)
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           publish=false
           if [[ "$REFRESH" != true ]] && docker pull "$image"; then
@@ -68,7 +65,7 @@ jobs:
             command -v ccache
             command -v dpkg-buildpackage
             dpkg-checkbuilddeps /ci-control
-          ' bash "$DISTRO" "$ARCH"
+          ' bash debian13 "$ARCH"
           if [[ "$publish" == true ]]; then
             docker push "$image"
           fi

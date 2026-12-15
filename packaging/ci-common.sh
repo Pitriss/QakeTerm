@@ -20,16 +20,16 @@ ci_base_image() {
 }
 
 ci_image_ref() {
-    ci_check_distro "$1" || return
-    ci_check_arch "$2" || return
-    local root digest owner
+    ci_check_arch "$1" || return
+    local root digest owner base
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-    digest=$(cd "$root" && sha256sum packaging/Dockerfile.build packaging/ci-bases.txt debian/control | sha256sum | cut -d' ' -f1) || return
+    base=$(ci_base_image debian13) || return
+    digest=$(cd "$root" && { printf 'BASE_IMAGE=%s\n' "$base"; sha256sum packaging/Dockerfile.build debian/control; } | sha256sum | cut -d' ' -f1) || return
     [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { ci_die 'Invalid build recipe digest'; return 1; }
     owner=${GITHUB_REPOSITORY_OWNER:-Pitriss}
     owner=${owner,,}
     [[ "$owner" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { ci_die 'Invalid registry owner'; return 1; }
-    printf 'ghcr.io/%s/qaketerm-build:%s-%s-%s\n' "$owner" "$1" "$2" "$digest"
+    printf 'ghcr.io/%s/qaketerm-build:debian13-%s-%s\n' "$owner" "$1" "$digest"
 }
 
 ci_codename() {
@@ -55,12 +55,6 @@ ci_check_platform() {
         fi
         [[ "$(dpkg --print-architecture)" == "$2" ]] || ci_die "Container architecture is not $2"
     )
-}
-
-ci_package_version() {
-    ci_check_distro "$1" || return
-    [[ "$2" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]] || { ci_die "Unexpected source package version: $2"; return 1; }
-    case "$1" in debian13) printf '%s+deb13\n' "$2" ;; devuan6) printf '%s+devuan6\n' "$2" ;; esac
 }
 
 ci_validate_release_version() {
