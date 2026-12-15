@@ -17,6 +17,10 @@ public:
     static QTermWidget *createStarted(const TerminalProfile &profile,
                                       QWidget *parent = nullptr,
                                       QString *error = nullptr);
+    // The shell guard is available only for supported local interactive Bash.
+    // Other terminals still use the UI-level close and EOF protection.
+    static bool closeGuardAvailable(QTermWidget *terminal);
+    static bool setCloseLocked(QTermWidget *terminal, bool locked, QString *error = nullptr);
     static bool applyRuntimeProfile(QTermWidget *terminal,
                                     const TerminalProfile &profile,
                                     const QPalette &palette,

@@ -41,7 +41,21 @@ private slots:
                  QKeySequence(QStringLiteral("Ctrl+Alt+Left")));
         QCOMPARE(values.value(QStringLiteral("quakeResetGeometry")),
                  QKeySequence(QStringLiteral("Ctrl+Alt+0")));
+        QCOMPARE(values.value(QStringLiteral("toggleResourceOverlay")),
+                 QKeySequence(QStringLiteral("Ctrl+Shift+R")));
         QVERIFY(ShortcutSettings::validate(values));
+    }
+
+    void newResourceShortcutDoesNotOverrideExistingBinding()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings settings(directory.filePath(QStringLiteral("ui.ini")), QSettings::IniFormat);
+        settings.setValue(QStringLiteral("shortcuts/newTab"), QStringLiteral("Ctrl+Shift+R"));
+        const auto loaded = ShortcutSettings::load(settings);
+        QCOMPARE(loaded.value(QStringLiteral("newTab")), QKeySequence(QStringLiteral("Ctrl+Shift+R")));
+        QVERIFY(loaded.value(QStringLiteral("toggleResourceOverlay")).isEmpty());
+        QVERIFY(ShortcutSettings::validate(loaded));
     }
 
     void missingSettingsUseDefaults()

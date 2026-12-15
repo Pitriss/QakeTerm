@@ -7,6 +7,7 @@
 #include <QFont>
 #include <QImage>
 #include <QTemporaryDir>
+#include <QSignalSpy>
 #include <QtTest>
 #include <qtermwidget.h>
 #include <memory>
@@ -42,6 +43,39 @@ private slots:
         QFile result(marker);
         QVERIFY(result.open(QIODevice::ReadOnly));
         QCOMPARE(QString::fromUtf8(result.readAll()), temporary.path() + QStringLiteral("\nverified\n"));
+    }
+
+    void lockedBashExitAndLogoutPreserveTheSameShell()
+    {
+        if (!QFileInfo(QStringLiteral("/bin/bash")).isExecutable()) {
+            QSKIP("Bash is not installed");
+        }
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        TerminalProfile profile = TerminalProfile::defaultProfile();
+        profile.shellProgram = QStringLiteral("/bin/bash");
+        profile.arguments = {QStringLiteral("--noprofile"), QStringLiteral("--norc"), QStringLiteral("-i")};
+        profile.workingDirectory = temporary.path();
+        QString error;
+        std::unique_ptr<QTermWidget> terminal(TerminalWidgetFactory::createStarted(profile, nullptr, &error));
+        QVERIFY2(terminal, qPrintable(error));
+        QVERIFY(TerminalWidgetFactory::closeGuardAvailable(terminal.get()));
+        const int pid = terminal->getShellPID();
+        QVERIFY(pid > 0);
+        QSignalSpy finished(terminal.get(), &QTermWidget::finished);
+        terminal->sendText(QStringLiteral("printf ready > .guard-ready\n"));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(temporary.filePath(QStringLiteral(".guard-ready"))).size() > 0, 5000);
+        QVERIFY2(TerminalWidgetFactory::setCloseLocked(terminal.get(), true, &error), qPrintable(error));
+        terminal->sendText(QStringLiteral("exit\nlogout\nprintf '%s' \"$BASHPID\" > .guard-pid\n"));
+        QFile result(temporary.filePath(QStringLiteral(".guard-pid")));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(result.fileName()).size() > 0, 5000);
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(result.readAll().trimmed(), QByteArray::number(pid));
+        QCOMPARE(terminal->getShellPID(), pid);
+        QCOMPARE(finished.count(), 0);
+        QVERIFY2(TerminalWidgetFactory::setCloseLocked(terminal.get(), false, &error), qPrintable(error));
+        terminal->sendText(QStringLiteral("exit\n"));
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
     }
 
     void refusesInvalidFullProfileLaunchWithoutFallbackShell()

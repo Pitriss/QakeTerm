@@ -1,3 +1,20 @@
+qaketerm (0.2.0-1) trixie; urgency=medium
+
+  * Save and restore one terminal session, including tab order, active tab,
+    manual titles, launch and appearance profiles, local working directories,
+    font, scrollback limits and lock state. Add a persistence preference.
+  * Protect locked tabs against normal close actions and Ctrl+D; guard
+    ordinary exit/logout in supported local Bash shells. Display a colored
+    lock glyph in place of the close cross.
+  * Add an opt-in CPU/RAM overlay per terminal with a configurable shortcut
+    and corner. Sample the active visible process tree every two seconds;
+    suspend hidden tabs and stop sampling completely when disabled.
+  * Document the distinction between restoring tab metadata and preserving
+    running processes. GNU Screen integration remains deferred.
+  * Keep the existing native build images and package dependencies.
+
+ -- Pitriss <5106460+Pitriss@users.noreply.github.com>  Tue, 15 Dec 2026 13:54:00 +0100
+
 qaketerm (0.1.0-1) trixie; urgency=medium
 
   * First functional standalone Qt 6 / QTermWidget release.

@@ -21,6 +21,7 @@ public:
 
     void setCloseButtonMode(CloseButtonMode mode);
     CloseButtonMode closeButtonMode() const;
+    void refreshCloseButtons();
     void setNavigationShortcuts(const QKeySequence &next, const QKeySequence &previous);
 
 protected:

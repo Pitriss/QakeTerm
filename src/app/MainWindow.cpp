@@ -28,6 +28,7 @@
 #include <QPropertyAnimation>
 #include <QScreen>
 #include <QShowEvent>
+#include <QHideEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QMenu>
@@ -209,6 +210,13 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
 
     QMenu *fileMenu = menuBar()->addMenu(tr("File"));
     QMenu *viewMenu = menuBar()->addMenu(tr("View"));
+    resourceOverlayAction_ = viewMenu->addAction(tr("Terminal resource overlay"));
+    resourceOverlayAction_->setObjectName(QStringLiteral("toggleResourceOverlayAction"));
+    resourceOverlayAction_->setCheckable(true);
+    resourceOverlayAction_->setShortcutContext(Qt::WindowShortcut);
+    addAction(resourceOverlayAction_);
+    connect(resourceOverlayAction_, &QAction::triggered,
+            this, &MainWindow::toggleResourceOverlay);
     fileMenu->addAction(newTabAction_);
     closeCurrentTabAction_ = fileMenu->addAction(tr("Close current tab"));
     closeCurrentTabAction_->setObjectName(QStringLiteral("closeCurrentTabAction"));
@@ -391,7 +399,19 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
     }
     populateProfileSelector();
     restoreUiSettings();
-    openNewTerminal();
+    restoreSession();
+    connect(tabs_, &QTabWidget::currentChanged, this, [this] {
+        syncResourceMonitoring();
+    });
+    syncResourceMonitoring();
+    // Defer selection/order writes until the tab widget has completed its
+    // internal stack update (including the Settings-page pinning logic).
+    connect(tabs_, &QTabWidget::currentChanged, this, [this] {
+        QTimer::singleShot(0, this, &MainWindow::saveSession);
+    });
+    connect(tabs_->nativeTabBar(), &QTabBar::tabMoved, this, [this] {
+        QTimer::singleShot(0, this, &MainWindow::saveSession);
+    });
 
     titleRefreshTimer_ = new QTimer(this);
     titleRefreshTimer_->setInterval(750);
@@ -403,6 +423,9 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
+    if (event && event->type() == QEvent::WindowStateChange) {
+        syncResourceMonitoring();
+    }
     if (event && event->type() == QEvent::ActivationChange) {
         scheduleQuakeFocusLossCheck();
     }
@@ -454,6 +477,7 @@ void MainWindow::changeEvent(QEvent *event)
 void MainWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
+    QTimer::singleShot(0, this, [this] { syncResourceMonitoring(); });
     QTimer::singleShot(0, this, &MainWindow::applySidePanelWidth);
     QTimer::singleShot(0, this, &MainWindow::scheduleQuakeFocusLossCheck);
     if (quakeSettings_.enabled && !quakeInitialGeometryApplied_) {
@@ -479,6 +503,71 @@ void MainWindow::showEvent(QShowEvent *event)
     }
 }
 
+void MainWindow::hideEvent(QHideEvent *event)
+{
+    // A spontaneous hide (minimizing) can leave QWidget::isVisible() true.
+    // Force suspension on the hide event, not just on a visibility query.
+    syncResourceMonitoring(true);
+    QMainWindow::hideEvent(event);
+}
+
+void MainWindow::toggleResourceOverlay()
+{
+    auto *page = qobject_cast<TerminalPage *>(tabs_->currentWidget());
+    if (page) {
+        page->setResourceOverlayPosition(resourceOverlayPosition_);
+        page->setResourceOverlayEnabled(!page->resourceOverlayEnabled());
+    }
+    syncResourceMonitoring();
+}
+
+void MainWindow::syncResourceMonitoring(bool forceInactive)
+{
+    if (!tabs_ || !resourceOverlayAction_) {
+        return;
+    }
+    auto *active = qobject_cast<TerminalPage *>(tabs_->currentWidget());
+    const bool visible = !forceInactive && isVisible() && !isMinimized() && !closingSession_;
+    // Deactivate all other pages before activating the selected one. At most
+    // one process-tree scan timer is ever running, even with many opted-in tabs.
+    for (int index = 0; index < tabs_->count(); ++index) {
+        auto *page = qobject_cast<TerminalPage *>(tabs_->widget(index));
+        if (page && (page != active || !visible)) {
+            page->setResourceMonitoringActive(false);
+        }
+    }
+    if (active && visible) {
+        active->setResourceMonitoringActive(true);
+    }
+    const QSignalBlocker blocker(resourceOverlayAction_);
+    resourceOverlayAction_->setEnabled(active != nullptr);
+    resourceOverlayAction_->setChecked(active && active->resourceOverlayEnabled());
+}
+
+void MainWindow::setResourceOverlayPosition(int position)
+{
+    if (position < 0 || position > 3 || position == resourceOverlayPosition_) {
+        return;
+    }
+    QDir().mkpath(ProfileStore::defaultConfigDirectory());
+    QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("ui/resourceOverlayPosition"), position);
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        if (settingsPage_) {
+            settingsPage_->setResourceOverlayPosition(resourceOverlayPosition_);
+        }
+        statusBar()->showMessage(tr("Cannot save resource overlay position."), 5000);
+        return;
+    }
+    resourceOverlayPosition_ = position;
+    for (int index = 0; index < tabs_->count(); ++index) {
+        if (auto *page = qobject_cast<TerminalPage *>(tabs_->widget(index))) {
+            page->setResourceOverlayPosition(position);
+        }
+    }
+}
+
 void MainWindow::populateProfileSelector()
 {
     profileSelector_->clear();
@@ -498,52 +587,10 @@ TerminalProfile MainWindow::selectedProfile() const
     return profiles_.isEmpty() ? TerminalProfile::defaultProfile() : profiles_.constFirst();
 }
 
-void MainWindow::openNewTerminal()
+void MainWindow::prepareTerminalWidget(QTermWidget *terminal)
 {
-    const TerminalProfile profile = selectedProfile();
-    QString error;
-    auto *page = new TerminalPage(tabs_);
-    QTermWidget *terminal = TerminalWidgetFactory::create(profile, page, &error);
-    if (!terminal) {
-        page->deleteLater();
-        QMessageBox::warning(this, tr("Cannot create terminal"), error);
-        return;
-    }
-
-    page->setTerminal(terminal);
-    connect(page, &TerminalPage::terminalContextMenuRequested, this,
-            [this, page](const QPoint &position) {
-        showTerminalContextMenu(page, position);
-    });
     terminal->setConfirmMultilinePaste(confirmMultilinePaste_);
     applyTerminalPadding(terminal, terminalPadding_);
-    const int index = tabs_->addTab(page, profile.name);
-    const QString workingDirectory = profile.workingDirectory.isEmpty()
-        ? QDir::homePath() : profile.workingDirectory;
-    fallbackTabTitles_.insert(page, profile.name);
-    terminalProfiles_.insert(page, profile);
-    const QString baseToolTip = tr("Profile: %1\nDirectory: %2")
-                                    .arg(profile.name, workingDirectory);
-    tabs_->setTabToolTip(index, baseToolTip);
-    tabs_->setCurrentIndex(index);
-    sideButtonPanel_->refresh();
-
-    connectTerminalSession(page, terminal);
-
-    QStringList setupWarnings;
-    const QString themeError = terminal->property("qaketermThemeError").toString();
-    if (!themeError.isEmpty()) {
-        setupWarnings.append(tr("Could not apply terminal theme: %1").arg(themeError));
-    }
-    const QString backgroundError = terminal->property("qaketermBackgroundImageError").toString();
-    if (!backgroundError.isEmpty()) {
-        setupWarnings.append(backgroundError);
-    }
-    if (!setupWarnings.isEmpty()) {
-        statusBar()->showMessage(setupWarnings.join(QLatin1Char(' ')), 10000);
-    }
-    terminal->startShellProgram();
-    updateTerminalTitle(terminal, page);
 }
 
 void MainWindow::connectTerminalSession(TerminalPage *page, QTermWidget *terminal)
@@ -560,13 +607,17 @@ void MainWindow::connectTerminalSession(TerminalPage *page, QTermWidget *termina
     connect(terminal, &QTermWidget::finished, this,
             [this, guardedPage, guardedTerminal] {
         // A replaced session must never close or rename the new session's tab.
-        if (!guardedPage || !guardedTerminal
+        if (closingSession_ || !guardedPage || !guardedTerminal
             || guardedPage->terminal() != guardedTerminal.data()) {
             return;
         }
         const int index = tabs_->indexOf(guardedPage.data());
         if (index >= 0) {
-            closeTerminal(index);
+            if (guardedPage->closeLocked()) {
+                finishLockedTerminal(guardedPage.data(), guardedTerminal.data());
+            } else {
+                closeTerminal(index);
+            }
         }
     });
 }
@@ -584,12 +635,18 @@ void MainWindow::closeTerminal(int index)
         sideButtonPanel_->refresh();
         return;
     }
+    if (page->property("qaketermCloseLocked").toBool()) {
+        statusBar()->showMessage(tr("This terminal tab is locked. Unlock it before closing."), 5000);
+        return;
+    }
     manualTabTitles_.remove(page);
     fallbackTabTitles_.remove(page);
     terminalProfiles_.remove(page);
+    sessionTabs_.remove(page);
     tabs_->removeTab(index);
     page->deleteLater();
     sideButtonPanel_->refresh();
+    saveSession();
 }
 
 void MainWindow::manageProfiles()
@@ -637,6 +694,8 @@ void MainWindow::openSettingsTab()
                                      quakeSettings_, monitorNames, profiles_,
                                      shortcutSequences_, globalTabTitleSettings_);
     settingsPage_->setSidePanelWidth(sidePanelWidth_);
+    settingsPage_->setSessionPersistenceEnabled(sessionPersistenceEnabled_);
+    settingsPage_->setResourceOverlayPosition(resourceOverlayPosition_);
     settingsPage_->setProperty("qaketermSpecialPage", true);
 
     const QIcon settingsIcon = settingsGearIcon(palette());
@@ -666,6 +725,10 @@ void MainWindow::openSettingsTab()
             this, &MainWindow::setTabCloseButtonMode);
     connect(settingsPage_, &SettingsPage::confirmMultilinePasteChanged,
             this, &MainWindow::setConfirmMultilinePasteEnabled);
+    connect(settingsPage_, &SettingsPage::sessionPersistenceChanged,
+            this, &MainWindow::setSessionPersistenceEnabled);
+    connect(settingsPage_, &SettingsPage::resourceOverlayPositionChanged,
+            this, &MainWindow::setResourceOverlayPosition);
     connect(settingsPage_, &SettingsPage::quakeModeSettingsChanged,
             this, &MainWindow::setQuakeModeSettings);
 
@@ -785,6 +848,13 @@ void MainWindow::restoreUiSettings()
     setTerminalPadding(paddingOk ? storedPadding : 6);
     confirmMultilinePaste_ = settings.value(QStringLiteral("ui/confirmMultilinePaste"), true)
                                  .toBool();
+    sessionPersistenceEnabled_ = settings.value(
+        QStringLiteral("ui/sessionPersistenceEnabled"), true).toBool();
+    bool resourcePositionOk = false;
+    const int resourcePosition = settings.value(QStringLiteral("ui/resourceOverlayPosition"), 0)
+        .toInt(&resourcePositionOk);
+    resourceOverlayPosition_ = resourcePositionOk && resourcePosition >= 0 && resourcePosition <= 3
+        ? resourcePosition : 0;
     quakeSettings_ = QuakeModeSettings::load(settings);
     {
         const QSignalBlocker blocker(confirmMultilinePasteAction_);
@@ -940,12 +1010,16 @@ void MainWindow::showTerminalContextMenu(TerminalPage *page, const QPoint &globa
     }
     QMenu *fullProfileMenu = menu.addMenu(tr("Full profile"));
     fullProfileMenu->setObjectName(QStringLiteral("terminalFullProfileMenu"));
+    fullProfileMenu->setEnabled(!page->closeLocked());
     fullProfileMenu->setToolTipsVisible(true);
     for (const TerminalProfile &profile : profiles_) {
         QAction *action = fullProfileMenu->addAction(profile.name);
         action->setData(profile.id);
         action->setToolTip(tr("Restart this terminal using all settings of this profile."));
     }
+    QAction *lockAction = menu.addAction(tr("Lock tab"));
+    lockAction->setCheckable(true);
+    lockAction->setChecked(page->closeLocked());
     QAction *fontAction = menu.addAction(tr("Change font..."));
     QAction *scrollbackAction = menu.addAction(tr("Scrollback settings..."));
     menu.addSeparator();
@@ -955,10 +1029,13 @@ void MainWindow::showTerminalContextMenu(TerminalPage *page, const QPoint &globa
 
     QAction *selected = menu.exec(globalPosition);
     // A shell may exit or a tab may be removed while a popup is open.
-    if (!selected || !guardedPage || !terminal || tabs_->indexOf(guardedPage.data()) < 0) {
+    if (!selected || !guardedPage || !terminal || tabs_->indexOf(guardedPage.data()) < 0
+        || guardedPage->terminal() != terminal.data()) {
         return;
     }
-    if (profileActions.actions().contains(selected)) {
+    if (selected == lockAction) {
+        setSessionTabLocked(guardedPage.data(), lockAction->isChecked());
+    } else if (profileActions.actions().contains(selected)) {
         applyProfileToTab(tabs_->indexOf(guardedPage.data()), selected->data().toString());
     } else if (fullProfileMenu->actions().contains(selected)) {
         applyFullProfileToTab(guardedPage.data(), selected->data().toString());
@@ -975,7 +1052,11 @@ void MainWindow::showTerminalContextMenu(TerminalPage *page, const QPoint &globa
 
 void MainWindow::applyFullProfileToTab(TerminalPage *page, const QString &profileId)
 {
-    if (!page || tabs_->indexOf(page) < 0 || !page->terminal()) {
+    if (!page || tabs_->indexOf(page) < 0 || !sessionTabs_.contains(page)) {
+        return;
+    }
+    if (page->closeLocked() && page->terminal()) {
+        statusBar()->showMessage(tr("Unlock this tab before restarting its terminal."), 5000);
         return;
     }
     const auto it = std::find_if(profiles_.cbegin(), profiles_.cend(),
@@ -988,6 +1069,17 @@ void MainWindow::applyFullProfileToTab(TerminalPage *page, const QString &profil
     const QPointer<QTermWidget> oldTerminal(page->terminal());
     const QString directory = profile.workingDirectory.isEmpty()
         ? QDir::homePath() : profile.workingDirectory;
+    if (!oldTerminal) {
+        SavedTerminalTab record = sessionTabs_.value(page);
+        record.launchProfileId = profile.id;
+        record.profileId = profile.id;
+        record.shellProgram = profile.shellProgram;
+        record.cwd = QDir::current().absoluteFilePath(directory);
+        record.font.clear();
+        record.scrollback = -2;
+        startSavedTerminal(page, record);
+        return;
+    }
     QMessageBox confirmation(QMessageBox::Warning, tr("Apply full profile"),
         tr("Restart this terminal with profile '%1'?\n\n"
            "The current shell and its running foreground jobs may be terminated. "
@@ -1002,7 +1094,7 @@ void MainWindow::applyFullProfileToTab(TerminalPage *page, const QString &profil
     confirmation.setEscapeButton(QMessageBox::No);
     if (confirmation.exec() != QMessageBox::Yes || !guardedPage || !oldTerminal
         || tabs_->indexOf(guardedPage.data()) < 0
-        || guardedPage->terminal() != oldTerminal.data()) {
+        || guardedPage->terminal() != oldTerminal.data() || guardedPage->closeLocked()) {
         return;
     }
 
@@ -1015,16 +1107,23 @@ void MainWindow::applyFullProfileToTab(TerminalPage *page, const QString &profil
         return;
     }
     if (!guardedPage || !oldTerminal || tabs_->indexOf(guardedPage.data()) < 0
-        || guardedPage->terminal() != oldTerminal.data()) {
+        || guardedPage->terminal() != oldTerminal.data() || guardedPage->closeLocked()) {
         delete replacement;
         return;
     }
-    replacement->setConfirmMultilinePaste(confirmMultilinePaste_);
-    applyTerminalPadding(replacement, terminalPadding_);
+    prepareTerminalWidget(replacement);
     disconnect(oldTerminal.data(), nullptr, this, nullptr);
     guardedPage->setTerminal(replacement);
     terminalProfiles_.insert(guardedPage.data(), profile);
     fallbackTabTitles_.insert(guardedPage.data(), profile.name);
+    SavedTerminalTab &record = sessionTabs_[guardedPage.data()];
+    record.launchProfileId = profile.id;
+    record.profileId = profile.id;
+    record.shellProgram = profile.shellProgram;
+    record.cwd = QDir::current().absoluteFilePath(directory);
+    record.font.clear();
+    record.scrollback = -2;
+    record.running = true;
     connectTerminalSession(guardedPage.data(), replacement);
     delete oldTerminal.data();
     replacement->show();
@@ -1041,6 +1140,7 @@ void MainWindow::applyFullProfileToTab(TerminalPage *page, const QString &profil
         messages.append(backgroundError);
     }
     statusBar()->showMessage(messages.join(QLatin1Char(' ')), 10000);
+    saveSession();
 }
 
 void MainWindow::editTerminalFont(TerminalPage *page)
@@ -1053,8 +1153,10 @@ void MainWindow::editTerminalFont(TerminalPage *page)
     bool accepted = false;
     const QFont font = QFontDialog::getFont(&accepted, terminal->getTerminalFont(), this,
                                            tr("Terminal font"));
-    if (accepted && guardedPage && terminal && tabs_->indexOf(guardedPage.data()) >= 0) {
+    if (accepted && guardedPage && terminal && tabs_->indexOf(guardedPage.data()) >= 0
+        && guardedPage->terminal() == terminal.data()) {
         terminal->setTerminalFont(font);
+        saveSession();
     }
 }
 
@@ -1095,53 +1197,68 @@ void MainWindow::editTerminalScrollback(TerminalPage *page)
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (dialog.exec() != QDialog::Accepted || !guardedPage || !terminal
-        || tabs_->indexOf(guardedPage.data()) < 0) {
+        || tabs_->indexOf(guardedPage.data()) < 0 || guardedPage->terminal() != terminal.data()) {
         return;
     }
     const int selectedMode = mode->currentData().toInt();
     const int requested = selectedMode == 1 ? lines->value() : selectedMode;
     if (requested != terminal->historySize()) {
         terminal->setHistorySize(requested);
+        saveSession();
     }
 }
 
 void MainWindow::showTabContextMenu(int index, const QPoint &globalPosition)
 {
-    if (index < 0 || index >= tabs_->count()
-        || tabs_->widget(index)->property("qaketermSpecialPage").toBool()) {
+    if (index < 0 || index >= tabs_->count()) {
         return;
     }
-
-    QWidget *page = tabs_->widget(index);
+    const QPointer<TerminalPage> page(qobject_cast<TerminalPage *>(tabs_->widget(index)));
+    if (!page) {
+        return;
+    }
     QMenu menu(this);
     QMenu *profileMenu = menu.addMenu(tr("Change profile"));
     QActionGroup profileActions(&menu);
     profileActions.setExclusive(true);
-    const QString currentProfileId = terminalProfiles_.value(page).id;
+    const QString currentProfileId = sessionTabs_.value(page.data()).profileId;
     for (const TerminalProfile &profile : profiles_) {
-        QAction *profileAction = profileMenu->addAction(profile.name);
-        profileAction->setCheckable(true);
-        profileAction->setData(profile.id);
-        profileAction->setToolTip(tr(
-            "Applies appearance and scrollback now. Shell, arguments, working directory "
-            "and environment apply to newly created terminals only."));
-        profileActions.addAction(profileAction);
-        profileAction->setChecked(profile.id == currentProfileId);
+        QAction *action = profileMenu->addAction(profile.name);
+        action->setCheckable(true);
+        action->setData(profile.id);
+        profileActions.addAction(action);
+        action->setChecked(profile.id == currentProfileId);
     }
-
+    QMenu *fullProfileMenu = menu.addMenu(tr("Full profile"));
+    fullProfileMenu->setEnabled(!page->closeLocked() || !page->terminal());
+    for (const TerminalProfile &profile : profiles_) {
+        QAction *action = fullProfileMenu->addAction(profile.name);
+        action->setData(profile.id);
+    }
+    QAction *startAction = page->terminal() ? nullptr : menu.addAction(tr("Start terminal"));
+    QAction *lockAction = menu.addAction(tr("Lock tab"));
+    lockAction->setCheckable(true);
+    lockAction->setChecked(page->closeLocked());
     menu.addSeparator();
-    QAction *renameAction = menu.addAction(tr("Rename terminal…"));
-    QAction *automaticAction = nullptr;
-    if (manualTabTitles_.contains(page)) {
-        automaticAction = menu.addAction(tr("Use automatic title"));
-    }
+    QAction *renameAction = menu.addAction(tr("Rename terminal..."));
+    QAction *automaticAction = manualTabTitles_.contains(page.data())
+        ? menu.addAction(tr("Use automatic title")) : nullptr;
 
     QAction *selected = menu.exec(globalPosition);
-    if (selected && profileActions.actions().contains(selected)) {
+    if (!selected || !page || (index = tabs_->indexOf(page.data())) < 0) {
+        return;
+    }
+    if (selected == lockAction) {
+        setSessionTabLocked(page.data(), lockAction->isChecked());
+    } else if (selected == startAction) {
+        startSavedTerminal(page.data(), sessionTabs_.value(page.data()));
+    } else if (profileActions.actions().contains(selected)) {
         applyProfileToTab(index, selected->data().toString());
+    } else if (fullProfileMenu->actions().contains(selected)) {
+        applyFullProfileToTab(page.data(), selected->data().toString());
     } else if (selected == renameAction) {
         renameTab(index);
-    } else if (automaticAction && selected == automaticAction) {
+    } else if (selected == automaticAction) {
         useAutomaticTabTitle(index);
     }
 }
@@ -1162,12 +1279,22 @@ void MainWindow::applyProfileToTab(int index, const QString &profileId)
 
     auto *page = dynamic_cast<TerminalPage *>(tabs_->widget(index));
     QTermWidget *terminal = page ? page->terminal() : nullptr;
-    if (!page || !terminal) {
-        statusBar()->showMessage(tr("The selected tab has no active terminal."), 5000);
+    if (!page || !sessionTabs_.contains(page)) {
         return;
     }
 
     const TerminalProfile profile = *profileIt;
+    if (!terminal) {
+        SavedTerminalTab &record = sessionTabs_[page];
+        record.profileId = profile.id;
+        record.font.clear();
+        record.scrollback = -2;
+        terminalProfiles_.insert(page, profile);
+        fallbackTabTitles_.insert(page, profile.name);
+        updateSessionTabDisplay(page);
+        saveSession();
+        return;
+    }
     QString error;
     if (!TerminalWidgetFactory::applyRuntimeProfile(terminal, profile, page->palette(), &error)) {
         QMessageBox::warning(this, tr("Cannot change terminal profile"), error);
@@ -1176,7 +1303,9 @@ void MainWindow::applyProfileToTab(int index, const QString &profileId)
 
     terminalProfiles_.insert(page, profile);
     fallbackTabTitles_.insert(page, profile.name);
+    sessionTabs_[page].profileId = profile.id;
     updateTerminalTitle(terminal, page);
+    saveSession();
 
     QStringList messages;
     messages.append(tr("Applied profile '%1' to this tab.").arg(profile.name));
@@ -1225,6 +1354,7 @@ void MainWindow::applyShortcutSettings()
     closeCurrentTabAction_->setShortcut(sequence("closeCurrentTab"));
     tabs_->setNavigationShortcuts(sequence("nextTab"), sequence("previousTab"));
     renameCurrentTabAction_->setShortcut(sequence("renameCurrentTab"));
+    resourceOverlayAction_->setShortcut(sequence("toggleResourceOverlay"));
     manageProfilesAction_->setShortcut(sequence("manageProfiles"));
     confirmMultilinePasteAction_->setShortcut(sequence("toggleMultilinePasteConfirmation"));
     editTabTitleSettingsAction_->setShortcut(sequence("editTabTitleSettings"));
@@ -1246,26 +1376,23 @@ void MainWindow::renameCurrentTab()
 
 void MainWindow::renameTab(int index)
 {
-    if (index < 0 || index >= tabs_->count()
-        || tabs_->widget(index)->property("qaketermSpecialPage").toBool()) {
+    if (index < 0 || index >= tabs_->count()) {
         return;
     }
-    QWidget *page = tabs_->widget(index);
+    const QPointer<TerminalPage> page(qobject_cast<TerminalPage *>(tabs_->widget(index)));
+    if (!page) {
+        return;
+    }
     bool accepted = false;
     const QString currentTitle = tabs_->tabText(index);
     const QString title = QInputDialog::getText(this, tr("Rename terminal"),
         tr("Terminal title:"), QLineEdit::Normal, currentTitle, &accepted).trimmed();
-    if (!accepted || title.isEmpty()) {
+    if (!accepted || title.isEmpty() || !page || tabs_->indexOf(page.data()) < 0) {
         return;
     }
-    manualTabTitles_.insert(page, title);
-    auto *terminalPage = dynamic_cast<TerminalPage *>(page);
-    if (terminalPage && terminalPage->terminal()) {
-        updateTerminalTitle(terminalPage->terminal(), page);
-    } else {
-        tabs_->setTabText(index, title);
-        sideButtonPanel_->refresh();
-    }
+    manualTabTitles_.insert(page.data(), title);
+    updateSessionTabDisplay(page.data());
+    saveSession();
 }
 
 void MainWindow::useAutomaticTabTitle(int index)
@@ -1273,15 +1400,13 @@ void MainWindow::useAutomaticTabTitle(int index)
     if (index < 0 || index >= tabs_->count()) {
         return;
     }
-    QWidget *page = tabs_->widget(index);
-    manualTabTitles_.remove(page);
-    auto *terminalPage = dynamic_cast<TerminalPage *>(page);
-    if (terminalPage && terminalPage->terminal()) {
-        updateTerminalTitle(terminalPage->terminal(), page);
-    } else {
-        tabs_->setTabText(index, fallbackTabTitles_.value(page, tr("Terminal")));
-        sideButtonPanel_->refresh();
+    auto *page = qobject_cast<TerminalPage *>(tabs_->widget(index));
+    if (!page) {
+        return;
     }
+    manualTabTitles_.remove(page);
+    updateSessionTabDisplay(page);
+    saveSession();
 }
 
 void MainWindow::updateTerminalTitle(QTermWidget *terminal, QWidget *page)
@@ -1299,7 +1424,12 @@ void MainWindow::updateTerminalTitle(QTermWidget *terminal, QWidget *page)
     const QString title = manualTabTitles_.contains(page)
         ? manualTabTitles_.value(page)
         : (automaticTitle.isEmpty() ? profile.name : automaticTitle);
-    const QString toolTip = TabTitleFormatter::formatToolTip(settings, data);
+    QString toolTip = TabTitleFormatter::formatToolTip(settings, data);
+    if (page->property("qaketermCloseLocked").toBool()) {
+        toolTip += TerminalWidgetFactory::closeGuardAvailable(terminal)
+            ? tr("\nLocked: tab closing, Ctrl+D and ordinary local Bash exit/logout")
+            : tr("\nLocked: tab closing and Ctrl+D; this shell may still exit");
+    }
     bool changed = false;
 
     if (tabs_->tabText(index) != title) {
@@ -1317,12 +1447,27 @@ void MainWindow::updateTerminalTitle(QTermWidget *terminal, QWidget *page)
 
 void MainWindow::refreshTerminalTitles()
 {
+    if (closingSession_) {
+        return;
+    }
     for (int index = 0; index < tabs_->count(); ++index) {
-        auto *page = dynamic_cast<TerminalPage *>(tabs_->widget(index));
+        auto *page = qobject_cast<TerminalPage *>(tabs_->widget(index));
         if (page && page->terminal()) {
+            // Some abnormal exits do not emit QTermWidget::finished().
+            if (page->terminal()->getShellPID() <= 0) {
+                if (page->closeLocked()) {
+                    finishLockedTerminal(page, page->terminal());
+                } else {
+                    closeTerminal(index);
+                    --index;
+                }
+                continue;
+            }
             updateTerminalTitle(page->terminal(), page);
+            sampleSessionTab(page);
         }
     }
+    saveSession();
 }
 
 TerminalTitleData MainWindow::collectTerminalTitleData(

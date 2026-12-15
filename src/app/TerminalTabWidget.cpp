@@ -1,4 +1,5 @@
 #include "TerminalTabWidget.h"
+#include "TabCloseLockIcon.h"
 
 #include <QAction>
 #include <QAbstractButton>
@@ -55,6 +56,19 @@ public:
         return QSize(qMax(iconExtent, width), qMax(iconExtent, height));
     }
 
+    void setCloseLocked(bool locked)
+    {
+        if (property("qaketermCloseLockIndicator").toBool() == locked) {
+            return;
+        }
+        setProperty("qaketermCloseLockIndicator", locked);
+        const QString label = locked ? tr("Locked tab; unlock in the context menu") : tr("Close tab");
+        setToolTip(label);
+        setAccessibleName(label);
+        setEnabled(!locked);
+        update();
+    }
+
     void setGlyphVisible(bool visible)
     {
         if (isHidden() == !visible) {
@@ -82,6 +96,13 @@ protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
+        if (property("qaketermCloseLockIndicator").toBool()) {
+            const int extent = qMax(1, style()->pixelMetric(QStyle::PM_SmallIconSize));
+            QRect glyph(0, 0, qMin(extent, width()), qMin(extent, height()));
+            glyph.moveCenter(rect().center());
+            tabCloseLockIcon(palette()).paint(&painter, glyph, Qt::AlignCenter, QIcon::Normal);
+            return;
+        }
         QStyleOption option;
         option.initFrom(this);
         option.state |= QStyle::State_AutoRaise;
@@ -145,6 +166,11 @@ public:
         refreshTabGeometry();
     }
 
+    void refreshCloseButtons()
+    {
+        syncCloseButtons();
+    }
+
 protected:
     void tabInserted(int index) override
     {
@@ -155,7 +181,7 @@ protected:
         button->installEventFilter(this);
         connect(button, &QAbstractButton::clicked, this, [this, button] {
             const int index = indexForButton(button);
-            if (index >= 0 && callback_) {
+            if (index >= 0 && !isTabCloseLocked(index) && callback_) {
                 callback_(index);
             }
         });
@@ -337,7 +363,7 @@ protected:
     {
         if (event->button() == Qt::MiddleButton) {
             const int index = tabAt(event->position().toPoint());
-            if (index >= 0 && callback_) {
+            if (index >= 0 && !isTabCloseLocked(index) && callback_) {
                 callback_(index);
             }
             event->accept();
@@ -397,6 +423,13 @@ protected:
 
 
 private:
+    bool isTabCloseLocked(int index) const
+    {
+        const auto *owner = qobject_cast<const QTabWidget *>(parentWidget());
+        const QWidget *page = owner ? owner->widget(index) : nullptr;
+        return page && page->property("qaketermCloseLocked").toBool();
+    }
+
     int indexForButton(const TabCloseButton *button) const
     {
         for (int index = 0; index < closeButtons_.size(); ++index) {
@@ -494,10 +527,12 @@ private:
                 closeButtonMode_ == TerminalTabWidget::CloseButtonMode::OnHover
                     && index == hoveredIndex);
 
-            const bool shouldBeVisible =
+            const bool locked = isTabCloseLocked(index);
+            button->setCloseLocked(locked);
+            const bool shouldBeVisible = locked || (
                 closeButtonMode_ == TerminalTabWidget::CloseButtonMode::Always
                 || (closeButtonMode_ == TerminalTabWidget::CloseButtonMode::OnHover
-                    && index == hoveredIndex);
+                    && index == hoveredIndex));
             const QRect tab = tabRect(index);
             if (draggingTabs_) {
                 button->hide();
@@ -664,4 +699,9 @@ void TerminalTabWidget::setCloseButtonMode(CloseButtonMode mode)
 TerminalTabWidget::CloseButtonMode TerminalTabWidget::closeButtonMode() const
 {
     return tabBar_->closeButtonMode();
+}
+
+void TerminalTabWidget::refreshCloseButtons()
+{
+    tabBar_->refreshCloseButtons();
 }

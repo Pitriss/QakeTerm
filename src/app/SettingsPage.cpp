@@ -287,6 +287,21 @@ SettingsPage::SettingsPage(int tabPosition,
     paddingSpin->setSuffix(tr(" px"));
     paddingSpin->setValue(terminalPadding);
     appearanceForm->addRow(tr("Terminal padding"), paddingSpin);
+    resourceOverlayPositionCombo_ = new QComboBox(appearancePage);
+    resourceOverlayPositionCombo_->setObjectName(QStringLiteral("resourceOverlayPositionCombo"));
+    resourceOverlayPositionCombo_->addItem(tr("Top right"), 0);
+    resourceOverlayPositionCombo_->addItem(tr("Top left"), 1);
+    resourceOverlayPositionCombo_->addItem(tr("Bottom right"), 2);
+    resourceOverlayPositionCombo_->addItem(tr("Bottom left"), 3);
+    resourceOverlayPositionCombo_->setToolTip(tr("Position of the optional per-tab CPU/RAM overlay. "
+        "Toggle it using the configured keyboard shortcut."));
+    appearanceForm->addRow(tr("Resource overlay position"), resourceOverlayPositionCombo_);
+    connect(resourceOverlayPositionCombo_, qOverload<int>(&QComboBox::currentIndexChanged),
+            this, [this](int index) {
+        if (index >= 0) {
+            emit resourceOverlayPositionChanged(resourceOverlayPositionCombo_->itemData(index).toInt());
+        }
+    });
     appearanceLayout->addLayout(appearanceForm);
 
     tabTitleEditor_ = new TabTitleSettingsWidget(appearancePage);
@@ -381,6 +396,14 @@ SettingsPage::SettingsPage(int tabPosition,
     confirmMultilinePasteCheck_->setObjectName(QStringLiteral("confirmMultilinePasteCheck"));
     confirmMultilinePasteCheck_->setChecked(confirmMultilinePaste);
     generalLayout->addWidget(confirmMultilinePasteCheck_);
+    sessionPersistenceCheck_ = new QCheckBox(tr("Save and restore terminal session"), generalPage);
+    sessionPersistenceCheck_->setObjectName(QStringLiteral("sessionPersistenceCheck"));
+    sessionPersistenceCheck_->setChecked(true);
+    sessionPersistenceCheck_->setToolTip(tr("When disabled, start with a new terminal and do not "
+                                           "read or update the saved session. Existing tabs stay open."));
+    generalLayout->addWidget(sessionPersistenceCheck_);
+    connect(sessionPersistenceCheck_, &QCheckBox::toggled,
+            this, &SettingsPage::sessionPersistenceChanged);
     generalLayout->addStretch(1);
     connect(confirmMultilinePasteCheck_, &QCheckBox::toggled,
             this, &SettingsPage::confirmMultilinePasteChanged);
@@ -435,6 +458,19 @@ void SettingsPage::markShortcutsSaved(const QHash<QString, QKeySequence> &shortc
 void SettingsPage::setTabTitleSettings(const TabTitleSettings &settings)
 {
     tabTitleEditor_->setSettings(settings);
+}
+
+void SettingsPage::setSessionPersistenceEnabled(bool enabled)
+{
+    const QSignalBlocker blocker(sessionPersistenceCheck_);
+    sessionPersistenceCheck_->setChecked(enabled);
+}
+
+void SettingsPage::setResourceOverlayPosition(int position)
+{
+    const QSignalBlocker blocker(resourceOverlayPositionCombo_);
+    const int index = resourceOverlayPositionCombo_->findData(position);
+    resourceOverlayPositionCombo_->setCurrentIndex(index < 0 ? 0 : index);
 }
 
 void SettingsPage::setConfirmMultilinePasteEnabled(bool enabled)

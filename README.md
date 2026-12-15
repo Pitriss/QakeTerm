@@ -16,22 +16,25 @@ The current functional slice provides:
   tabs and bottom tabs use the native QTabBar.
 - Editable terminal profiles with shell, arguments, working directory, environment, font, color scheme, automatic `.colorscheme` wallpaper detection (with an explicit profile image override) and scrollback. A terminal context menu can switch appearance and scrollback without restarting the shell, or restart the session in place using Full profile after confirmation. The menu also offers font and scrollback settings.
 - Configurable tab titles: working directory plus foreground process or shell, OSC title, foreground process, shell or profile name. Global defaults can be overridden per profile; tooltip fields are independently selectable.
-- Foreground process and working directory discovery from QTermWidget's foreground process group and Linux `/proc`; Bash also emits OSC 0 titles. Session-local manual rename with F2, double-click or context menu takes precedence over automatic titles.
+- Foreground process and working directory discovery from QTermWidget's foreground process group and Linux `/proc`; Bash also emits OSC 0 titles. Manual rename with F2, double-click or context menu takes precedence over automatic titles and is retained in the saved session.
 - Horizontal side-panel buttons contain their own close button; the close button is not a separate adjacent column.
+- Optional automatic save and restore of one terminal session (enabled by default), including tab order, active tab, local shell working directories, launch and appearance profiles, manual names, font, scrollback limits and lock state. Disable it in **Settings -> General**. Ordinary local interactive shells are restarted; custom commands and SSH profiles require an explicit start. Running processes and terminal contents are not preserved.
+- Tab locks replace the close cross with a colored lock indicator, reject normal close actions and Ctrl+D, and prevent Full profile restarts and application quit while locked. Supported interactive local Bash shells also guard ordinary `exit` and `logout`. The lock is not protection against arbitrary process termination; a stopped locked tab is retained for explicit restart.
+- Opt-in CPU/RAM overlay for the active terminal's local process tree, toggled per tab with a configurable shortcut (default `Ctrl+Shift+R`, also available in View). Its corner is configurable in **Settings -> Appearance**. Sampling runs every two seconds only while the opted-in terminal is active and visible. CPU is per logical core; RAM is approximate RSS. No new runtime dependencies.
 - Optional Quake mode: frameless always-on-top drop-down window, top-edge slide animation on X11, global toggle through X11 root-key grabs or XDG Desktop Portal GlobalShortcuts on Wayland, configurable width/height units, alignment, monitor selection, Follow mouse, animation duration, hide on focus loss and geometry adjustment shortcuts. If global registration fails, QakeTerm stays visible. On Wayland the compositor controls placement, so top-edge geometry and slide animation are not guaranteed.
 - System Qt theme/style inheritance; no forced application-wide stylesheet.
 
-Quake geometry and animation have been tested locally under Plasma/X11. Hosted package jobs and other desktop environments require separate verification. The following are planned but **not implemented yet**: persistent PTY/session runtime, crash recovery, persistent tab rename, close lock (including Ctrl+D/EOF), read-only mode, CPU/RAM monitoring and optional system-tray behavior.
+Quake geometry and animation have been tested locally under Plasma/X11. Native amd64 and arm64 packages from v0.1.0 passed installation and startup tests on Debian 13 and Devuan 6. Other desktop environments require separate verification. The following are planned but **not implemented yet**: persistent PTY ownership and live process recovery after a GUI crash, GNU Screen integration, read-only mode, optional system-tray behavior and split views.
 There is no workspace manager in the initial scope. Named workspaces are deferred to a low-priority future milestone. Konsole KPart and kitty are also deferred; they are not build or runtime dependencies.
 
 ## Architecture priorities
 
 1. Complete and validate the Quake-mode drop-down workflow, including monitor behavior and global shortcut fallback.
 2. Add optional system-tray integration with click-to-toggle behavior.
-3. Verify Debian 13 and Devuan 6 native amd64 and arm64 package/test CI on GitHub Actions.
+3. Keep the two native architecture packages and Debian 13 / Devuan 6 installation tests passing for each release.
 4. Separate session/process lifetime from the GUI and terminal renderer, then prove crash recovery with a PTY/session-runtime PoC.
-5. Complete tab controls: persistent rename, close lock, Ctrl+D/EOF guard and read-only mode.
-6. Add process resource monitoring and consider split views.
+5. Complete tab controls with a separate read-only mode.
+6. Consider split views and further process-monitoring improvements.
 7. Revisit workspaces and alternative terminal providers only when there is a concrete need.
 
 Restoring tab metadata is not the same as preserving a running process. QakeTerm must not claim crash-safe sessions until a shell and foreground process demonstrably survive forced GUI termination and can be reattached without replaying commands.
@@ -70,7 +73,7 @@ uploaded as workflow artifacts for explicit release publication. See [CI](docs/C
 
 ## Configuration
 
-Profiles are stored in `${XDG_CONFIG_HOME:-~/.config}/qaketerm/profiles.ini`. The profile editor is available from **Settings -> Profiles**. A profile describes how a new terminal is started; it does not store or replay a previous command.
+Profiles are stored in `${XDG_CONFIG_HOME:-~/.config}/qaketerm/profiles.ini`. The profile editor is available from **Settings -> Profiles**. A profile describes how a new terminal is started; it does not store or replay a previous command. Session metadata is stored in `session.json` in the same directory, and application preferences in `ui.ini`. See [Session recovery](docs/SESSION_RECOVERY.md) and [Settings](docs/SETTINGS.md) for limitations and controls.
 
 ## Project documentation
 

@@ -19,11 +19,14 @@ navigation. It does not own or start a terminal process.
 - **Keyboard shortcuts** contains the shortcut editor directly, including the
   global Quake toggle and geometry actions. Apply is unavailable for conflicting
   shortcuts; Revert changes restores the last saved shortcuts.
-- **Appearance** contains terminal padding, tab title source, path format and
-  tooltip fields. Changes are saved automatically.
+- **Appearance** contains terminal padding, tab title source, path format,
+  tooltip fields and the position of the optional CPU/RAM overlay. Changes
+  are saved automatically.
 - **Tabs** controls tab position, horizontal side-button layout, side-panel width
   and close-button visibility. Width changes and splitter drags save immediately.
-- **General** controls multiline-paste confirmation.
+- **General** controls multiline-paste confirmation and **Save and restore
+  terminal session**. Disabling session persistence leaves existing terminals
+  and locks untouched, stops snapshot updates and starts fresh next time.
 
 Profile and shortcut drafts are retained while navigating between settings
 sections, but must be applied before closing the Settings tab to persist them.
@@ -31,5 +34,30 @@ sections, but must be applied before closing the Settings tab to persist them.
 Application preferences are persisted in the existing `ui.ini`; terminal
 profiles remain in `profiles.ini`. The refactor does not reset existing
 preferences.
+
+## Terminal resource overlay
+
+Use `Ctrl+Shift+R` (configurable in Keyboard shortcuts), or **View -> Terminal
+resource overlay**, to toggle the overlay for the current terminal tab.
+Each tab remembers its opt-in only for the current QakeTerm run. The default
+is off after startup, including restored session tabs. The configured corner
+in **Appearance -> Resource overlay position** is saved in `ui.ini`.
+
+Only the active, visible terminal is sampled, immediately on activation and
+then every two seconds. Switching tabs, hiding/minimizing QakeTerm, selecting
+Settings, or stopping the shell suspends that tab's sampler. Disabling the
+overlay destroys its timer and sampler. There are no helper processes,
+background threads, smaps/PSS scans or new runtime dependencies.
+
+The Linux `/proc` snapshot includes the terminal's local shell/command and
+its current descendants. CPU is the change in user+system ticks divided by
+monotonic elapsed time (100% per fully busy logical CPU); the first CPU value
+is unavailable until the second sample. RAM is the sum of resident pages
+(RSS), not unique memory. Shared pages may be counted more than once. Very
+short-lived or reparented jobs may escape sampling; remote SSH resource use
+is not measured. Neither QakeTerm's own memory nor unrelated processes are
+charged to the tab. Work scales with the number of visible local processes
+while monitoring is active; a single `/proc` sweep is shared by the tree,
+not repeated for individual descendants.
 
 See [Quake mode](QUAKE_MODE.md) for global-shortcut and display-system details.

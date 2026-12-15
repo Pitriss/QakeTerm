@@ -1,4 +1,5 @@
 #include "TerminalButtonPanel.h"
+#include "TabCloseLockIcon.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -85,6 +86,21 @@ public:
         updateCloseButtonVisibility();
     }
 
+    void setCloseLocked(bool locked)
+    {
+        if (closeLocked_ == locked) {
+            return;
+        }
+        closeLocked_ = locked;
+        closeButton_->setProperty("qaketermCloseLockIndicator", locked);
+        const QString label = locked ? tr("Locked tab; unlock in the context menu") : tr("Close terminal");
+        closeButton_->setToolTip(label);
+        closeButton_->setAccessibleName(label);
+        closeButton_->setEnabled(!locked);
+        refreshStyleMetrics();
+        updateCloseButtonVisibility();
+    }
+
     void setHovered(bool hovered)
     {
         hovered_ = hovered;
@@ -108,7 +124,7 @@ public:
         if (icon.isNull()) {
             icon = QIcon::fromTheme(QStringLiteral("window-close"));
         }
-        closeButton_->setIcon(icon);
+        closeButton_->setIcon(closeLocked_ ? tabCloseLockIcon(palette()) : icon);
 
         QSize size = closeButton_->sizeHint();
         size.setWidth(qMax(size.width(), activeStyle->pixelMetric(
@@ -251,8 +267,9 @@ private:
 
     void updateCloseButtonVisibility()
     {
-        const bool visible = closeMode_ == TerminalTabWidget::CloseButtonMode::Always
-            || (closeMode_ == TerminalTabWidget::CloseButtonMode::OnHover && hovered_);
+        const bool visible = closeLocked_ || (
+            closeMode_ == TerminalTabWidget::CloseButtonMode::Always
+            || (closeMode_ == TerminalTabWidget::CloseButtonMode::OnHover && hovered_));
         closeButton_->setVisible(visible);
     }
 
@@ -263,6 +280,7 @@ private:
     int tabIndex_ = -1;
     bool dragStarted_ = false;
     bool hovered_ = false;
+    bool closeLocked_ = false;
     TerminalTabWidget::CloseButtonMode closeMode_ =
         TerminalTabWidget::CloseButtonMode::OnHover;
 };
@@ -301,7 +319,9 @@ public:
             emit owner_->activateTabRequested(index_);
         });
         connect(button_->closeButton(), &QToolButton::clicked, this, [this] {
-            emit owner_->closeTabRequested(index_);
+            if (!isCloseLocked()) {
+                emit owner_->closeTabRequested(index_);
+            }
         });
         button_->dropCallback = [this](int from) { owner_->reorderTab(from, index_); };
         button_->canDropCallback = [this](const QMimeData *mime) {
@@ -318,6 +338,7 @@ public:
         const QWidget *page = owner_->tabs_ ? owner_->tabs_->widget(index) : nullptr;
         button_->setProperty("qaketermSpecialPage",
                              page && page->property("qaketermSpecialPage").toBool());
+        button_->setCloseLocked(isCloseLocked());
     }
 
     int index() const { return index_; }
@@ -419,7 +440,7 @@ protected:
             case QEvent::MouseButtonRelease: {
                 const auto *mouse = static_cast<QMouseEvent *>(event);
                 if (mouse->button() == Qt::MiddleButton) {
-                    if (event->type() == QEvent::MouseButtonRelease) {
+                    if (event->type() == QEvent::MouseButtonRelease && !isCloseLocked()) {
                         emit owner_->closeTabRequested(index_);
                     }
                     return true;
@@ -447,6 +468,12 @@ protected:
     }
 
 private:
+    bool isCloseLocked() const
+    {
+        const QWidget *page = owner_->tabs_ ? owner_->tabs_->widget(index_) : nullptr;
+        return page && page->property("qaketermCloseLocked").toBool();
+    }
+
     TerminalButtonPanel *owner_ = nullptr;
     DragToolButton *button_ = nullptr;
     int index_ = -1;

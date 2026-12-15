@@ -125,6 +125,45 @@ private slots:
         QVERIFY(!panelButton(panel, 0)->isChecked());
     }
 
+    void lockedTabShowsLockInCloseSlotAndIgnoresMiddleClick()
+    {
+        TerminalTabWidget tabs;
+        auto *first = new QWidget;
+        tabs.addTab(first, QStringLiteral("Locked"));
+        tabs.addTab(new QWidget, QStringLiteral("Open"));
+        TerminalButtonPanel panel;
+        panel.setTabWidget(&tabs);
+        panel.setCloseButtonMode(TerminalTabWidget::CloseButtonMode::Always);
+        panel.resize(240, 400);
+        panel.show();
+        QCoreApplication::processEvents();
+        first->setProperty("qaketermCloseLocked", true);
+        panel.refresh();
+        auto *cross = panelCloseButton(panel, 0);
+        QVERIFY(cross);
+        QVERIFY(cross->isVisible());
+        QVERIFY(!cross->isEnabled());
+        QVERIFY(cross->property("qaketermCloseLockIndicator").toBool());
+        QVERIFY(!cross->icon().isNull());
+        panel.setCloseButtonMode(TerminalTabWidget::CloseButtonMode::Hidden);
+        QVERIFY(cross->isVisible());
+        panel.setCloseButtonMode(TerminalTabWidget::CloseButtonMode::Always);
+        QSignalSpy spy(&panel, &TerminalButtonPanel::closeTabRequested);
+        auto *lockedButton = panelButton(panel, 0);
+        auto *openButton = panelButton(panel, 1);
+        QVERIFY(lockedButton);
+        QVERIFY(openButton);
+        QTest::mouseClick(lockedButton, Qt::MiddleButton);
+        QCOMPARE(spy.count(), 0);
+        QTest::mouseClick(openButton, Qt::MiddleButton);
+        QCOMPARE(spy.count(), 1);
+        first->setProperty("qaketermCloseLocked", false);
+        panel.refresh();
+        QVERIFY(cross->isVisible());
+        QVERIFY(cross->isEnabled());
+        QVERIFY(!cross->property("qaketermCloseLockIndicator").toBool());
+    }
+
     void closeModesKeepSlotAndMiddleClickWorks()
     {
         using CloseMode = TerminalTabWidget::CloseButtonMode;

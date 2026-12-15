@@ -16,6 +16,8 @@ QList<ShortcutDefinition> ShortcutSettings::definitions()
          QKeySequence(QStringLiteral("Ctrl+Shift+Tab"))},
         {QStringLiteral("renameCurrentTab"), QObject::tr("Rename current tab"),
          QKeySequence(Qt::Key_F2)},
+        {QStringLiteral("toggleResourceOverlay"), QObject::tr("Toggle terminal resource overlay"),
+         QKeySequence(QStringLiteral("Ctrl+Shift+R"))},
         {QStringLiteral("manageProfiles"), QObject::tr("Manage profiles"), QKeySequence()},
         {QStringLiteral("toggleMultilinePasteConfirmation"),
          QObject::tr("Toggle multiline paste confirmation"), QKeySequence()},
@@ -53,6 +55,8 @@ QHash<QString, QKeySequence> ShortcutSettings::load(QSettings &settings)
 {
     QHash<QString, QKeySequence> result = defaults();
     settings.beginGroup(QStringLiteral("shortcuts"));
+    const QString resourceId = QStringLiteral("toggleResourceOverlay");
+    const bool hasResourceShortcut = settings.contains(resourceId);
     for (const ShortcutDefinition &definition : definitions()) {
         if (!settings.contains(definition.id)) {
             continue;
@@ -74,6 +78,23 @@ QHash<QString, QKeySequence> ShortcutSettings::load(QSettings &settings)
     const QKeySequence globalToggle = result.value(QStringLiteral("toggleQuakeMode"));
     if (!globalToggle.isEmpty() && globalToggle.count() != 1) {
         result.insert(QStringLiteral("toggleQuakeMode"), QKeySequence(Qt::Key_F12));
+    }
+    // Upgrading must not introduce a conflict with existing custom shortcuts.
+    // In that case leave the new action unassigned until the user chooses one.
+    if (!hasResourceShortcut) {
+        const QKeySequence candidate = result.value(resourceId);
+        bool conflict = false;
+        for (auto it = result.cbegin(); it != result.cend(); ++it) {
+            if (it.key() != resourceId && !it.value().isEmpty()
+                && (candidate.matches(it.value()) != QKeySequence::NoMatch
+                    || it.value().matches(candidate) != QKeySequence::NoMatch)) {
+                conflict = true;
+                break;
+            }
+        }
+        if (conflict) {
+            result.insert(resourceId, QKeySequence());
+        }
     }
     return result;
 }

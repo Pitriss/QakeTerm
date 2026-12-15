@@ -79,6 +79,41 @@ private slots:
         QCOMPARE(paddingSpy.takeFirst().at(0).toInt(), 12);
     }
 
+    void sessionPersistenceCanBeDisabledAndRestored()
+    {
+        SettingsPage page(static_cast<int>(QTabWidget::West), false,
+                          static_cast<int>(TerminalTabWidget::CloseButtonMode::OnHover),
+                          true, 6);
+        auto *check = page.findChild<QCheckBox *>(QStringLiteral("sessionPersistenceCheck"));
+        QVERIFY(check);
+        QVERIFY(check->isChecked());
+        QSignalSpy spy(&page, &SettingsPage::sessionPersistenceChanged);
+        check->setChecked(false);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.takeFirst().at(0).toBool(), false);
+        page.setSessionPersistenceEnabled(true);
+        QVERIFY(check->isChecked());
+        QCOMPARE(spy.count(), 0);
+    }
+
+    void resourceOverlayPositionEmitsAndRestores()
+    {
+        SettingsPage page(static_cast<int>(QTabWidget::West), true,
+                          static_cast<int>(TerminalTabWidget::CloseButtonMode::OnHover),
+                          true, 6);
+        auto *position = page.findChild<QComboBox *>(QStringLiteral("resourceOverlayPositionCombo"));
+        QVERIFY(position);
+        QCOMPARE(position->count(), 4);
+        QCOMPARE(position->currentData().toInt(), 0);
+        QSignalSpy spy(&page, &SettingsPage::resourceOverlayPositionChanged);
+        position->setCurrentIndex(position->findData(2));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.takeFirst().at(0).toInt(), 2);
+        page.setResourceOverlayPosition(3);
+        QCOMPARE(position->currentData().toInt(), 3);
+        QCOMPARE(spy.count(), 0);
+    }
+
     void sidePanelWidthControlEmitsAndRestores()
     {
         SettingsPage page(static_cast<int>(QTabWidget::West), true,

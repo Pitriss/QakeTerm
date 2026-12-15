@@ -5,6 +5,10 @@
 #include <QApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QFile>
+#include <QSaveFile>
+#include <QTemporaryDir>
+#include <QVariant>
 #include <QImageReader>
 #include <QFont>
 #include <QPalette>
@@ -12,6 +16,18 @@
 #include <QProcessEnvironment>
 #include <utility>
 #include <qtermwidget.h>
+
+namespace {
+// QTemporaryDir creates an owner-only directory and removes it when the
+// corresponding terminal is destroyed. No persistent PID or lock-file reuse.
+class CloseGuardDirectory final : public QObject
+{
+public:
+    explicit CloseGuardDirectory(QObject *parent)
+        : QObject(parent), directory(QDir::temp().filePath(QStringLiteral("qaketerm-close-XXXXXX"))) {}
+    QTemporaryDir directory;
+};
+} // namespace
 
 QTermWidget *TerminalWidgetFactory::create(const TerminalProfile &profile,
                                            QWidget *parent,
@@ -43,6 +59,17 @@ QTermWidget *TerminalWidgetFactory::create(const TerminalProfile &profile,
     }
     environment = ShellIntegration::withAutomaticBashTitle(profile.shellProgram,
                                                              std::move(environment));
+    if (ShellIntegration::supportsBashCloseGuard(profile.shellProgram, profile.arguments)) {
+        auto *guard = new CloseGuardDirectory(terminal);
+        if (guard->directory.isValid()) {
+            const QString marker = guard->directory.filePath(QStringLiteral("locked"));
+            terminal->setProperty("qaketermCloseGuardFile", marker);
+            environment = ShellIntegration::withBashCloseGuard(std::move(environment), marker);
+        } else {
+            terminal->setProperty("qaketermCloseGuardError", guard->directory.errorString());
+            delete guard;
+        }
+    }
     terminal->setEnvironment(environment.toStringList());
 
     QString profileError;
@@ -102,6 +129,56 @@ QTermWidget *TerminalWidgetFactory::createStarted(const TerminalProfile &profile
         return nullptr;
     }
     return terminal.data();
+}
+
+bool TerminalWidgetFactory::closeGuardAvailable(QTermWidget *terminal)
+{
+    return terminal && !terminal->property("qaketermCloseGuardFile").toString().isEmpty();
+}
+
+bool TerminalWidgetFactory::setCloseLocked(QTermWidget *terminal, bool locked, QString *error)
+{
+    if (error) {
+        error->clear();
+    }
+    if (!terminal) {
+        return true;
+    }
+    const auto fail = [error](const QString &message) {
+        if (error) {
+            *error = message;
+        }
+        return false;
+    };
+    const QString path = terminal->property("qaketermCloseGuardFile").toString();
+    if (path.isEmpty()) {
+        const QString setupError = terminal->property("qaketermCloseGuardError").toString();
+        return !locked || setupError.isEmpty() || fail(setupError);
+    }
+    if (!locked) {
+        if (QFileInfo::exists(path)) {
+            QFile marker(path);
+            if (!marker.remove()) {
+                return fail(marker.errorString());
+            }
+        }
+        return true;
+    }
+    const int pid = terminal->getShellPID();
+    if (pid <= 0) {
+        return fail(QStringLiteral("The shell is not running."));
+    }
+    QSaveFile marker(path);
+    marker.setDirectWriteFallback(false);
+    if (!marker.open(QIODevice::WriteOnly)) {
+        return fail(marker.errorString());
+    }
+    const QByteArray contents = QByteArray::number(pid) + '\n';
+    if (!marker.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        || marker.write(contents) != contents.size() || !marker.commit()) {
+        return fail(marker.errorString());
+    }
+    return true;
 }
 
 bool TerminalWidgetFactory::applyRuntimeProfile(QTermWidget *terminal,

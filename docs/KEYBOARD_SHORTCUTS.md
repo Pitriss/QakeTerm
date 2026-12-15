@@ -16,6 +16,7 @@ want the shell or a terminal application to receive.
 | Next tab | `Ctrl+Tab` |
 | Previous tab | `Ctrl+Shift+Tab` |
 | Rename current tab | `F2` |
+| Toggle terminal resource overlay | `Ctrl+Shift+R` |
 | Quit application | Platform-standard Quit shortcut |
 | Manage profiles | None |
 | Toggle multiline paste confirmation | None |

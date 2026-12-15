@@ -198,6 +198,46 @@ private slots:
         }
     }
 
+    void lockedTabShowsLockInCloseSlotAndRejectsMiddleClick()
+    {
+        TerminalTabWidget tabs;
+        auto *first = new QWidget;
+        auto *second = new QWidget;
+        tabs.addTab(first, QStringLiteral("Locked"));
+        tabs.addTab(second, QStringLiteral("Open"));
+        tabs.setCloseButtonMode(TerminalTabWidget::CloseButtonMode::Always);
+        tabs.resize(640, 360);
+        tabs.show();
+        QCoreApplication::processEvents();
+        QTabBar *bar = tabs.nativeTabBar();
+        QAbstractButton *cross = closeButtonForTab(bar, 0);
+        QVERIFY(cross);
+        first->setProperty("qaketermCloseLocked", true);
+        tabs.refreshCloseButtons();
+        QVERIFY(cross->isVisible());
+        QVERIFY(!cross->isEnabled());
+        QVERIFY(cross->property("qaketermCloseLockIndicator").toBool());
+        tabs.setCloseButtonMode(TerminalTabWidget::CloseButtonMode::Hidden);
+        QVERIFY(cross->isVisible());
+        tabs.setCloseButtonMode(TerminalTabWidget::CloseButtonMode::Always);
+        QSignalSpy spy(&tabs, &QTabWidget::tabCloseRequested);
+        QTest::mouseClick(bar, Qt::MiddleButton, Qt::NoModifier, bar->tabRect(0).center());
+        QCOMPARE(spy.count(), 0);
+        QTest::mouseClick(bar, Qt::MiddleButton, Qt::NoModifier, bar->tabRect(1).center());
+        QCOMPARE(spy.count(), 1);
+        bar->moveTab(0, 1);
+        QCoreApplication::processEvents();
+        QCOMPARE(tabs.widget(1), first);
+        tabs.refreshCloseButtons();
+        QVERIFY(closeButtonForTab(bar, 1)->isVisible());
+        QVERIFY(closeButtonForTab(bar, 1)->property("qaketermCloseLockIndicator").toBool());
+        first->setProperty("qaketermCloseLocked", false);
+        tabs.refreshCloseButtons();
+        QVERIFY(closeButtonForTab(bar, 1)->isVisible());
+        QVERIFY(!closeButtonForTab(bar, 1)->property("qaketermCloseLockIndicator").toBool());
+        QVERIFY(closeButtonForTab(bar, 1)->isEnabled());
+    }
+
     void nativeCloseButtonModesKeepGeometryAndMiddleClickWorking()
     {
         using CloseMode = TerminalTabWidget::CloseButtonMode;

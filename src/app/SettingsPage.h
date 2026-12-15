@@ -41,6 +41,8 @@ public:
     void setTerminalPadding(int padding);
     void setSidePanelWidth(int width);
     void setConfirmMultilinePasteEnabled(bool enabled);
+    void setSessionPersistenceEnabled(bool enabled);
+    void setResourceOverlayPosition(int position);
     void setQuakeModeSettings(const QuakeModeSettings &settings);
     QuakeModeSettings quakeModeSettings() const;
 
@@ -53,6 +55,8 @@ signals:
     void sideTabLayoutChanged(bool horizontal);
     void tabCloseButtonModeChanged(int mode);
     void confirmMultilinePasteChanged(bool enabled);
+    void sessionPersistenceChanged(bool enabled);
+    void resourceOverlayPositionChanged(int position);
     void quakeModeSettingsChanged(const QuakeModeSettings &settings);
     void sidePanelWidthChanged(int width);
 
@@ -64,10 +68,12 @@ private:
     QList<TerminalProfile> savedProfiles_;
     QHash<QString, QKeySequence> savedShortcuts_;
     QComboBox *tabPositionCombo_ = nullptr;
+    QComboBox *resourceOverlayPositionCombo_ = nullptr;
     QComboBox *sideTabLayoutCombo_ = nullptr;
     QSpinBox *sidePanelWidthSpin_ = nullptr;
     QComboBox *closeButtonModeCombo_ = nullptr;
     QCheckBox *confirmMultilinePasteCheck_ = nullptr;
+    QCheckBox *sessionPersistenceCheck_ = nullptr;
     QCheckBox *quakeEnabledCheck_ = nullptr;
     QCheckBox *quakeFollowMouseCheck_ = nullptr;
     QCheckBox *quakeHideOnFocusLossCheck_ = nullptr;

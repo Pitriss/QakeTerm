@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../config/ProfileStore.h"
+#include "../config/SessionStore.h"
 #include "TerminalTabWidget.h"
 #include "TerminalButtonPanel.h"
 #include "MultilinePasteConfirmationFilter.h"
@@ -21,6 +22,8 @@
 class QAction;
 class QActionGroup;
 class QComboBox;
+class QCloseEvent;
+class QHideEvent;
 class QEvent;
 class QMenu;
 class QSplitter;
@@ -41,9 +44,12 @@ class MainWindow final : public QMainWindow
 public:
     explicit MainWindow(QWidget *parent = nullptr,
                         QDBusConnection portalBus = QDBusConnection::sessionBus());
+    ~MainWindow() override;
 
 protected:
     void changeEvent(QEvent *event) override;
+    void closeEvent(QCloseEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
     void showEvent(QShowEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -86,6 +92,19 @@ private:
     void editTerminalFont(TerminalPage *page);
     void editTerminalScrollback(TerminalPage *page);
     void connectTerminalSession(TerminalPage *page, QTermWidget *terminal);
+    void prepareTerminalWidget(QTermWidget *terminal);
+    TerminalPage *addSessionTab(const SavedTerminalTab &record);
+    bool startSavedTerminal(TerminalPage *page, SavedTerminalTab record);
+    void restoreSession();
+    void setSessionPersistenceEnabled(bool enabled);
+    void toggleResourceOverlay();
+    void syncResourceMonitoring(bool forceInactive = false);
+    void setResourceOverlayPosition(int position);
+    void saveSession();
+    void sampleSessionTab(TerminalPage *page);
+    void updateSessionTabDisplay(TerminalPage *page);
+    void setSessionTabLocked(TerminalPage *page, bool locked);
+    void finishLockedTerminal(TerminalPage *page, QTermWidget *terminal);
     void applyFullProfileToTab(TerminalPage *page, const QString &profileId);
     void scheduleQuakeFocusLossCheck();
     void checkQuakeFocusLoss();
@@ -109,6 +128,16 @@ private:
                                                const TerminalProfile &profile) const;
 
     ProfileStore profileStore_;
+    SessionStore sessionStore_{ProfileStore::defaultConfigDirectory()
+                               + QStringLiteral("/session.json")};
+    QHash<QWidget *, SavedTerminalTab> sessionTabs_;
+    QString lastActiveTerminalId_;
+    QString lastSessionSaveError_;
+    bool sessionReady_ = false;
+    bool sessionPersistenceEnabled_ = true;
+    QAction *resourceOverlayAction_ = nullptr;
+    int resourceOverlayPosition_ = 0;
+    bool closingSession_ = false;
     QList<TerminalProfile> profiles_;
     TerminalTabWidget *tabs_ = nullptr;
     TerminalButtonPanel *sideButtonPanel_ = nullptr;

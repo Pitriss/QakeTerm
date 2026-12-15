@@ -4,10 +4,15 @@ add_executable(qaketerm
     main.cpp
     app/MainWindow.cpp
     app/MainWindow.h
+    app/MainWindowSession.cpp
     app/MultilinePasteConfirmationFilter.cpp
     app/MultilinePasteConfirmationFilter.h
     app/TerminalPage.cpp
     app/TerminalPage.h
+    app/TerminalResourceOverlay.cpp
+    app/TerminalResourceOverlay.h
+    terminal/ProcessTreeSampler.cpp
+    terminal/ProcessTreeSampler.h
     app/ColorSchemePreview.cpp
     app/ColorSchemePreview.h
     app/TerminalTabWidget.cpp
@@ -30,6 +35,8 @@ add_executable(qaketerm
     config/TabTitleSettings.h
     config/ProfileStore.cpp
     config/ProfileStore.h
+    config/SessionStore.cpp
+    config/SessionStore.h
     config/ShortcutSettings.cpp
     config/ShortcutSettings.h
     config/QuakeModeSettings.cpp

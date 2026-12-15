@@ -96,6 +96,10 @@ add_executable(qaketerm-terminal-page-tests
     tst_terminal_page.cpp
     ../src/app/TerminalPage.cpp
     ../src/app/TerminalPage.h
+    ../src/app/TerminalResourceOverlay.cpp
+    ../src/app/TerminalResourceOverlay.h
+    ../src/terminal/ProcessTreeSampler.cpp
+    ../src/terminal/ProcessTreeSampler.h
 )
 
 target_include_directories(qaketerm-terminal-page-tests
@@ -312,3 +316,24 @@ set_target_properties(qaketerm-x11-work-area-tests PROPERTIES
 target_include_directories(qaketerm-x11-work-area-tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/platform)
 add_test(NAME qaketerm-x11-work-area COMMAND qaketerm-x11-work-area-tests)
+
+add_executable(qaketerm-session-store-tests
+    tst_session_store.cpp
+    ../src/config/SessionStore.cpp
+    ../src/config/SessionStore.h
+)
+target_include_directories(qaketerm-session-store-tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/config)
+target_link_libraries(qaketerm-session-store-tests PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME qaketerm-session-store COMMAND qaketerm-session-store-tests)
+
+add_executable(qaketerm-resource-sampler-tests
+    tst_process_tree_sampler.cpp
+    ../src/terminal/ProcessTreeSampler.cpp
+    ../src/terminal/ProcessTreeSampler.h
+)
+set_target_properties(qaketerm-resource-sampler-tests PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_include_directories(qaketerm-resource-sampler-tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/terminal)
+add_test(NAME qaketerm-resource-sampler COMMAND qaketerm-resource-sampler-tests)
