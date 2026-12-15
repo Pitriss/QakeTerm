@@ -67,6 +67,26 @@ private slots:
         QCOMPARE(paddingSpy.takeFirst().at(0).toInt(), 12);
     }
 
+    void sidePanelWidthControlEmitsAndRestores()
+    {
+        SettingsPage page(static_cast<int>(QTabWidget::West), true,
+                          static_cast<int>(TerminalTabWidget::CloseButtonMode::OnHover),
+                          true, 6);
+        QSignalSpy widthSpy(&page, &SettingsPage::sidePanelWidthChanged);
+        auto *width = page.findChild<QSpinBox *>(QStringLiteral("sidePanelWidthSpin"));
+        QVERIFY(width);
+        QCOMPARE(width->minimum(), 80);
+        QCOMPARE(width->maximum(), 800);
+
+        width->setValue(360);
+        QCOMPARE(widthSpy.count(), 1);
+        QCOMPARE(widthSpy.takeFirst().at(0).toInt(), 360);
+
+        page.setSidePanelWidth(425);
+        QCOMPARE(width->value(), 425);
+        QCOMPARE(widthSpy.count(), 0);
+    }
+
     void quakeSettingsControlsEmitAndRestoreValues()
     {
         qRegisterMetaType<QuakeModeSettings>();
@@ -77,7 +97,10 @@ private slots:
         auto *enabled = page.findChild<QCheckBox *>(QStringLiteral("quakeEnabledCheck"));
         auto *width = page.findChild<QSpinBox *>(QStringLiteral("quakeWidthSpin"));
         auto *followMouse = page.findChild<QCheckBox *>(QStringLiteral("quakeFollowMouseCheck"));
-        QVERIFY(enabled && width && followMouse);
+        auto *step = page.findChild<QSpinBox *>(QStringLiteral("quakeGeometryStepSpin"));
+        auto *stepUnit = page.findChild<QComboBox *>(
+            QStringLiteral("quakeGeometryStepUnitCombo"));
+        QVERIFY(enabled && width && followMouse && step && stepUnit);
         enabled->setChecked(true);
         QCOMPARE(quakeSpy.count(), 1);
         QCOMPARE(qvariant_cast<QuakeModeSettings>(quakeSpy.takeFirst().at(0)).enabled, true);
@@ -85,6 +108,18 @@ private slots:
         QCOMPARE(quakeSpy.count(), 1);
         QuakeModeSettings updated = qvariant_cast<QuakeModeSettings>(quakeSpy.takeFirst().at(0));
         QCOMPARE(updated.width, 80);
+
+        stepUnit->setCurrentIndex(stepUnit->findData(
+            static_cast<int>(QuakeModeSettings::DimensionUnit::Percent)));
+        QCOMPARE(quakeSpy.count(), 1);
+        updated = qvariant_cast<QuakeModeSettings>(quakeSpy.takeFirst().at(0));
+        QCOMPARE(updated.geometryStepUnit, QuakeModeSettings::DimensionUnit::Percent);
+        QCOMPARE(step->suffix(), QStringLiteral(" %"));
+        step->setValue(7);
+        QCOMPARE(quakeSpy.count(), 1);
+        updated = qvariant_cast<QuakeModeSettings>(quakeSpy.takeFirst().at(0));
+        QCOMPARE(updated.geometryStep, 7);
+
         followMouse->setChecked(true);
         QCOMPARE(quakeSpy.count(), 1);
         updated = qvariant_cast<QuakeModeSettings>(quakeSpy.takeFirst().at(0));
@@ -95,6 +130,9 @@ private slots:
         page.setQuakeModeSettings(updated);
         QCOMPARE(page.quakeModeSettings().height, 65);
         QCOMPARE(page.quakeModeSettings().animationDurationMs, 250);
+        QCOMPARE(page.quakeModeSettings().geometryStep, 7);
+        QCOMPARE(page.quakeModeSettings().geometryStepUnit,
+                 QuakeModeSettings::DimensionUnit::Percent);
     }
 
     void settingsActionsAreExposed()

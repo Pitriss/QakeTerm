@@ -293,3 +293,10 @@ get_property(QAKETERM_CTESTS DIRECTORY PROPERTY TESTS)
 set_tests_properties(${QAKETERM_CTESTS} PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
+
+add_executable(qaketerm-x11-work-area-tests tst_x11_work_area.cpp)
+set_target_properties(qaketerm-x11-work-area-tests PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_include_directories(qaketerm-x11-work-area-tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/platform)
+add_test(NAME qaketerm-x11-work-area COMMAND qaketerm-x11-work-area-tests)

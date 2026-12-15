@@ -36,6 +36,10 @@ add_executable(qaketerm
     config/QuakeModeSettings.h
     platform/GlobalShortcutManager.cpp
     platform/GlobalShortcutManager.h
+    platform/QuakeWorkArea.cpp
+    platform/QuakeWorkArea.h
+    platform/QuakeX11Animation.cpp
+    platform/QuakeX11Animation.h
     terminal/TerminalWidgetFactory.cpp
     terminal/TerminalWidgetFactory.h
     terminal/ShellIntegration.cpp
@@ -57,6 +61,15 @@ target_link_libraries(qaketerm
 if(X11_FOUND)
     target_link_libraries(qaketerm PRIVATE X11::X11)
     target_compile_definitions(qaketerm PRIVATE QAKETERM_HAVE_X11=1)
+endif()
+
+if(X11_FOUND AND TARGET X11::xcb)
+    target_sources(qaketerm PRIVATE platform/X11WorkArea.cpp platform/X11WorkArea.h)
+    target_link_libraries(qaketerm PRIVATE X11::xcb)
+    target_compile_definitions(qaketerm PRIVATE QAKETERM_HAVE_XCB_WORKAREA=1)
+    message(STATUS "QakeTerm: per-monitor X11 work area enabled")
+else()
+    message(STATUS "QakeTerm: XCB work-area support unavailable; using Qt geometry")
 endif()
 
 target_compile_definitions(qaketerm

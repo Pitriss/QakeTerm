@@ -53,6 +53,7 @@ private slots:
     void openSettingsTab();
     void setTabPosition(int position);
     void setSideTabLayout(bool horizontal);
+    void setSidePanelWidth(int width);
     void setTabCloseButtonMode(int mode);
     void setConfirmMultilinePasteEnabled(bool enabled);
     void editTerminalPadding();

@@ -144,11 +144,20 @@ SettingsPage::SettingsPage(int tabPosition,
     quakeAnimationSpin_->setSuffix(tr(" ms"));
     quakeForm->addRow(tr("Slide animation duration"), quakeAnimationSpin_);
 
-    quakeGeometryStepSpin_ = new QSpinBox(quakePage);
+    auto *stepRow = new QWidget(quakePage);
+    auto *stepRowLayout = new QHBoxLayout(stepRow);
+    stepRowLayout->setContentsMargins(0, 0, 0, 0);
+    quakeGeometryStepSpin_ = new QSpinBox(stepRow);
     quakeGeometryStepSpin_->setObjectName(QStringLiteral("quakeGeometryStepSpin"));
-    quakeGeometryStepSpin_->setRange(1, 500);
-    quakeGeometryStepSpin_->setSuffix(tr(" px"));
-    quakeForm->addRow(tr("Geometry shortcut step"), quakeGeometryStepSpin_);
+    quakeGeometryStepUnitCombo_ = new QComboBox(stepRow);
+    quakeGeometryStepUnitCombo_->setObjectName(QStringLiteral("quakeGeometryStepUnitCombo"));
+    quakeGeometryStepUnitCombo_->addItem(tr("Pixels"),
+        static_cast<int>(QuakeModeSettings::DimensionUnit::Pixels));
+    quakeGeometryStepUnitCombo_->addItem(tr("Percent"),
+        static_cast<int>(QuakeModeSettings::DimensionUnit::Percent));
+    stepRowLayout->addWidget(quakeGeometryStepSpin_);
+    stepRowLayout->addWidget(quakeGeometryStepUnitCombo_);
+    quakeForm->addRow(tr("Geometry shortcut step"), stepRow);
 
     quakeLayout->addLayout(quakeForm);
     auto *quakePlatformNote = new QLabel(
@@ -177,8 +186,17 @@ SettingsPage::SettingsPage(int tabPosition,
         quakeHeightSpin_->setSuffix(unit == QuakeModeSettings::DimensionUnit::Percent
                                         ? QStringLiteral(" %") : QStringLiteral(" px"));
     };
+    const auto updateQuakeGeometryStepRange = [this] {
+        const auto unit = static_cast<QuakeModeSettings::DimensionUnit>(
+            quakeGeometryStepUnitCombo_->currentData().toInt());
+        quakeGeometryStepSpin_->setRange(1,
+            unit == QuakeModeSettings::DimensionUnit::Percent ? 100 : 500);
+        quakeGeometryStepSpin_->setSuffix(unit == QuakeModeSettings::DimensionUnit::Percent
+                                              ? QStringLiteral(" %") : QStringLiteral(" px"));
+    };
     updateQuakeWidthRange();
     updateQuakeHeightRange();
+    updateQuakeGeometryStepRange();
     const auto emitQuakeSettings = [this] { emit quakeModeSettingsChanged(quakeModeSettings()); };
     connect(quakeEnabledCheck_, &QCheckBox::toggled, this, emitQuakeSettings);
     connect(quakeFollowMouseCheck_, &QCheckBox::toggled, this, emitQuakeSettings);
@@ -186,6 +204,12 @@ SettingsPage::SettingsPage(int tabPosition,
     connect(quakeHeightSpin_, qOverload<int>(&QSpinBox::valueChanged), this, emitQuakeSettings);
     connect(quakeAnimationSpin_, qOverload<int>(&QSpinBox::valueChanged), this, emitQuakeSettings);
     connect(quakeGeometryStepSpin_, qOverload<int>(&QSpinBox::valueChanged), this, emitQuakeSettings);
+    connect(quakeGeometryStepUnitCombo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this, updateQuakeGeometryStepRange, emitQuakeSettings](int) {
+        const QSignalBlocker stepBlocker(quakeGeometryStepSpin_);
+        updateQuakeGeometryStepRange();
+        emitQuakeSettings();
+    });
     connect(quakeWidthUnitCombo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [this, updateQuakeWidthRange, emitQuakeSettings](int) {
         updateQuakeWidthRange();
@@ -264,6 +288,20 @@ SettingsPage::SettingsPage(int tabPosition,
     closeButtonModeCombo_->setCurrentIndex(closeIndex >= 0 ? closeIndex : 1);
     tabsForm->addRow(tr("Tab close buttons"), closeButtonModeCombo_);
 
+    sidePanelWidthSpin_ = new QSpinBox(tabsPage);
+    sidePanelWidthSpin_->setObjectName(QStringLiteral("sidePanelWidthSpin"));
+    sidePanelWidthSpin_->setRange(80, 800);
+    sidePanelWidthSpin_->setSuffix(tr(" px"));
+    sidePanelWidthSpin_->setValue(210);
+    tabsForm->addRow(tr("Side panel width"), sidePanelWidthSpin_);
+    connect(sideTabLayoutCombo_, qOverload<int>(&QComboBox::currentIndexChanged),
+            this, [this](int) {
+        const int position = tabPositionCombo_->currentData().toInt();
+        setSideTabOptionsEnabled(position == static_cast<int>(QTabWidget::West)
+                                 || position == static_cast<int>(QTabWidget::East));
+    });
+    connect(sidePanelWidthSpin_, qOverload<int>(&QSpinBox::valueChanged),
+            this, &SettingsPage::sidePanelWidthChanged);
     tabsLayout->addLayout(tabsForm);
     tabsLayout->addStretch(1);
     connect(tabPositionCombo_, qOverload<int>(&QComboBox::currentIndexChanged),
@@ -303,6 +341,7 @@ SettingsPage::SettingsPage(int tabPosition,
 void SettingsPage::setSideTabOptionsEnabled(bool enabled)
 {
     sideTabLayoutCombo_->setEnabled(enabled);
+    sidePanelWidthSpin_->setEnabled(enabled && sideTabLayoutCombo_->currentData().toBool());
 }
 
 void SettingsPage::setTerminalPadding(int padding)
@@ -311,6 +350,12 @@ void SettingsPage::setTerminalPadding(int padding)
         const QSignalBlocker blocker(spin);
         spin->setValue(padding);
     }
+}
+
+void SettingsPage::setSidePanelWidth(int width)
+{
+    const QSignalBlocker blocker(sidePanelWidthSpin_);
+    sidePanelWidthSpin_->setValue(qBound(80, width, 800));
 }
 
 void SettingsPage::setConfirmMultilinePasteEnabled(bool enabled)
@@ -332,6 +377,7 @@ void SettingsPage::setQuakeModeSettings(const QuakeModeSettings &settings)
     const QSignalBlocker followBlocker(quakeFollowMouseCheck_);
     const QSignalBlocker animationBlocker(quakeAnimationSpin_);
     const QSignalBlocker stepBlocker(quakeGeometryStepSpin_);
+    const QSignalBlocker stepUnitBlocker(quakeGeometryStepUnitCombo_);
 
     quakeEnabledCheck_->setChecked(settings.enabled);
     quakeWidthUnitCombo_->setCurrentIndex(quakeWidthUnitCombo_->findData(
@@ -358,7 +404,13 @@ void SettingsPage::setQuakeModeSettings(const QuakeModeSettings &settings)
     quakeMonitorCombo_->setCurrentIndex(monitorIndex >= 0 ? monitorIndex : 0);
     quakeFollowMouseCheck_->setChecked(settings.followMouse);
     quakeAnimationSpin_->setValue(settings.animationDurationMs);
-    quakeGeometryStepSpin_->setValue(settings.geometryStepPx);
+    quakeGeometryStepUnitCombo_->setCurrentIndex(quakeGeometryStepUnitCombo_->findData(
+        static_cast<int>(settings.geometryStepUnit)));
+    quakeGeometryStepSpin_->setRange(1,
+        settings.geometryStepUnit == QuakeModeSettings::DimensionUnit::Percent ? 100 : 500);
+    quakeGeometryStepSpin_->setSuffix(settings.geometryStepUnit == QuakeModeSettings::DimensionUnit::Percent
+                                           ? QStringLiteral(" %") : QStringLiteral(" px"));
+    quakeGeometryStepSpin_->setValue(settings.geometryStep);
 }
 
 QuakeModeSettings SettingsPage::quakeModeSettings() const
@@ -376,6 +428,8 @@ QuakeModeSettings SettingsPage::quakeModeSettings() const
     settings.monitorName = quakeMonitorCombo_->currentData().toString();
     settings.followMouse = quakeFollowMouseCheck_->isChecked();
     settings.animationDurationMs = quakeAnimationSpin_->value();
-    settings.geometryStepPx = quakeGeometryStepSpin_->value();
+    settings.geometryStep = quakeGeometryStepSpin_->value();
+    settings.geometryStepUnit = static_cast<QuakeModeSettings::DimensionUnit>(
+        quakeGeometryStepUnitCombo_->currentData().toInt());
     return settings;
 }

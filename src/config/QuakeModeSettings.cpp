@@ -47,8 +47,16 @@ bool QuakeModeSettings::isValid(QString *error) const
     if (animationDurationMs < 0 || animationDurationMs > 1000) {
         return fail(QStringLiteral("Quake animation duration must be between 0 and 1000 ms."));
     }
-    if (geometryStepPx < 1 || geometryStepPx > 500) {
-        return fail(QStringLiteral("Quake geometry step must be between 1 and 500 pixels."));
+    if (geometryStepUnit == DimensionUnit::Pixels) {
+        if (geometryStep < 1 || geometryStep > 500) {
+            return fail(QStringLiteral("Quake geometry step must be between 1 and 500 pixels."));
+        }
+    } else if (geometryStepUnit == DimensionUnit::Percent) {
+        if (geometryStep < 1 || geometryStep > 100) {
+            return fail(QStringLiteral("Quake geometry step must be between 1 and 100 percent."));
+        }
+    } else {
+        return fail(QStringLiteral("Invalid Quake geometry step unit."));
     }
     return true;
 }
@@ -80,6 +88,17 @@ QRect QuakeModeSettings::geometryForDisplay(const QRect &display) const
     return QRect(x, display.top(), boundedWidth, boundedHeight);
 }
 
+int QuakeModeSettings::geometryStepPixelsForDisplay(int displaySize) const
+{
+    if (displaySize <= 0) {
+        return 0;
+    }
+    if (geometryStepUnit == DimensionUnit::Percent) {
+        return qMax(1, qRound(displaySize * geometryStep / 100.0));
+    }
+    return geometryStep;
+}
+
 QuakeModeSettings QuakeModeSettings::defaults()
 {
     return {};
@@ -102,8 +121,11 @@ QuakeModeSettings QuakeModeSettings::load(QSettings &settings)
     value.followMouse = settings.value(QStringLiteral("followMouse"), value.followMouse).toBool();
     value.animationDurationMs = settings.value(
         QStringLiteral("animationDurationMs"), value.animationDurationMs).toInt();
-    value.geometryStepPx = settings.value(
-        QStringLiteral("geometryStepPx"), value.geometryStepPx).toInt();
+    value.geometryStep = settings.value(
+        QStringLiteral("geometryStep"),
+        settings.value(QStringLiteral("geometryStepPx"), value.geometryStep)).toInt();
+    value.geometryStepUnit = static_cast<DimensionUnit>(settings.value(
+        QStringLiteral("geometryStepUnit"), static_cast<int>(value.geometryStepUnit)).toInt());
     settings.endGroup();
 
     if (!value.isValid()) {
@@ -128,7 +150,9 @@ bool QuakeModeSettings::save(QSettings &settings, const QuakeModeSettings &value
     settings.setValue(QStringLiteral("monitorName"), value.monitorName);
     settings.setValue(QStringLiteral("followMouse"), value.followMouse);
     settings.setValue(QStringLiteral("animationDurationMs"), value.animationDurationMs);
-    settings.setValue(QStringLiteral("geometryStepPx"), value.geometryStepPx);
+    settings.setValue(QStringLiteral("geometryStep"), value.geometryStep);
+    settings.setValue(QStringLiteral("geometryStepUnit"), static_cast<int>(value.geometryStepUnit));
+    settings.remove(QStringLiteral("geometryStepPx"));
     settings.endGroup();
     settings.sync();
     return settings.status() == QSettings::NoError;

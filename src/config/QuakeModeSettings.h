@@ -20,10 +20,12 @@ struct QuakeModeSettings
     QString monitorName;
     bool followMouse = false;
     int animationDurationMs = 180;
-    int geometryStepPx = 40;
+    int geometryStep = 40;
+    DimensionUnit geometryStepUnit = DimensionUnit::Pixels;
 
     bool isValid(QString *error = nullptr) const;
     QRect geometryForDisplay(const QRect &display) const;
+    int geometryStepPixelsForDisplay(int displaySize) const;
     static QuakeModeSettings defaults();
     static QuakeModeSettings load(QSettings &settings);
     static bool save(QSettings &settings, const QuakeModeSettings &value);

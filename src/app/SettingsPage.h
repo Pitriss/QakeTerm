@@ -26,6 +26,7 @@ public:
 
     void setSideTabOptionsEnabled(bool enabled);
     void setTerminalPadding(int padding);
+    void setSidePanelWidth(int width);
     void setConfirmMultilinePasteEnabled(bool enabled);
     void setQuakeModeSettings(const QuakeModeSettings &settings);
     QuakeModeSettings quakeModeSettings() const;
@@ -40,11 +41,13 @@ signals:
     void tabCloseButtonModeChanged(int mode);
     void confirmMultilinePasteChanged(bool enabled);
     void quakeModeSettingsChanged(const QuakeModeSettings &settings);
+    void sidePanelWidthChanged(int width);
 
 private:
     QTabWidget *sections_ = nullptr;
     QComboBox *tabPositionCombo_ = nullptr;
     QComboBox *sideTabLayoutCombo_ = nullptr;
+    QSpinBox *sidePanelWidthSpin_ = nullptr;
     QComboBox *closeButtonModeCombo_ = nullptr;
     QCheckBox *confirmMultilinePasteCheck_ = nullptr;
     QCheckBox *quakeEnabledCheck_ = nullptr;
@@ -57,4 +60,5 @@ private:
     QComboBox *quakeMonitorCombo_ = nullptr;
     QSpinBox *quakeAnimationSpin_ = nullptr;
     QSpinBox *quakeGeometryStepSpin_ = nullptr;
+    QComboBox *quakeGeometryStepUnitCombo_ = nullptr;
 };

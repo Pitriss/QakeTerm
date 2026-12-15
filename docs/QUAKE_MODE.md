@@ -38,9 +38,16 @@ shown; it does not move an already visible window when the pointer crosses
 displays.
 
 The animation duration is configurable from 0 to 1000 ms. Zero disables the
-slide animation. Geometry shortcuts adjust the current width or height by the
-configured pixel step; reset geometry restores full width, half height and
-center alignment. The monitor selection and Follow mouse preference are kept.
+slide animation. Geometry shortcuts adjust the current width or height by a
+configurable step in pixels or percent. A percentage step is calculated from
+the available width or height of the selected display, independently for each
+axis. Reset geometry restores full width, half height and center alignment.
+The monitor selection and Follow mouse preference are kept.
+
+On X11, sizing and positioning use `QScreen::availableGeometry()`, not the full
+screen rectangle. The Quake window therefore stays within the usable desktop
+area reported by the window manager and does not cover reserved panels. Percent
+sizes and geometry shortcut steps are relative to that available area.
 
 ## Shortcuts
 
@@ -68,3 +75,13 @@ register the global shortcut through the portal and show or hide the window,
 but ordinary Qt top-level window APIs cannot guarantee top-edge placement or a
 slide animation. QakeTerm reports this limitation rather than pretending that a
 compositor-controlled position was applied.
+
+### Usable screen area on X11
+
+Width and height percentages are relative to the selected monitor's usable
+area. A height of 100% fills that area, leaving reserved panels uncovered.
+On X11 with XCB support, QakeTerm reads EWMH panel struts (including their
+partial edge ranges) to calculate a separate usable rectangle for each monitor.
+On other platforms, or when those properties cannot be read, it falls back to
+Qt's available screen geometry. Both normal geometry and geometry shortcuts
+use the same calculation.

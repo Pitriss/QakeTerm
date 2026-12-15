@@ -5,6 +5,8 @@
 #include "TabTitleSettingsWidget.h"
 #include "ShortcutSettingsDialog.h"
 #include "../terminal/TerminalWidgetFactory.h"
+#include "../platform/QuakeWorkArea.h"
+#include "../platform/QuakeX11Animation.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -146,7 +148,7 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
     resize(1100, 720);
     statusBar()->setSizeGripEnabled(false);
     statusBar()->setContentsMargins(2, 0, 2, 0);
-    statusBar()->setMaximumHeight(statusBar()->fontMetrics().height() + 6);
+    statusBar()->setMaximumHeight(statusBar()->fontMetrics().height() + 2);
     normalWindowFlags_ = windowFlags();
     normalWindowGeometry_ = geometry();
 
@@ -373,6 +375,7 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
     }
     populateProfileSelector();
     restoreUiSettings();
+    setSidePanelWidth(sidePanelWidth_);
     openNewTerminal();
 
     titleRefreshTimer_ = new QTimer(this);
@@ -388,9 +391,11 @@ void MainWindow::changeEvent(QEvent *event)
     if (!event || (event->type() != QEvent::ApplicationPaletteChange
                    && event->type() != QEvent::PaletteChange
                    && event->type() != QEvent::StyleChange
+                   && event->type() != QEvent::FontChange
                    && event->type() != QEvent::ApplicationFontChange)) {
         return;
     }
+    statusBar()->setMaximumHeight(statusBar()->fontMetrics().height() + 2);
 
     const QIcon gearIcon = settingsGearIcon(palette());
     const QIcon addIcon = plusIcon(palette());
@@ -585,6 +590,7 @@ void MainWindow::openSettingsTab()
                                      sideHorizontalButtons_, closeMode,
                                      confirmMultilinePaste_, terminalPadding_, tabs_,
                                      quakeSettings_, monitorNames);
+    settingsPage_->setSidePanelWidth(sidePanelWidth_);
     settingsPage_->setProperty("qaketermSpecialPage", true);
 
     const QIcon settingsIcon = settingsGearIcon(palette());
@@ -608,6 +614,8 @@ void MainWindow::openSettingsTab()
             this, &MainWindow::setTabPosition);
     connect(settingsPage_, &SettingsPage::sideTabLayoutChanged,
             this, &MainWindow::setSideTabLayout);
+    connect(settingsPage_, &SettingsPage::sidePanelWidthChanged,
+            this, &MainWindow::setSidePanelWidth);
     connect(settingsPage_, &SettingsPage::tabCloseButtonModeChanged,
             this, &MainWindow::setTabCloseButtonMode);
     connect(settingsPage_, &SettingsPage::confirmMultilinePasteChanged,
@@ -845,11 +853,33 @@ void MainWindow::applyTabPresentation()
 
 void MainWindow::saveSidePanelWidth(int width)
 {
-    sidePanelWidth_ = qMax(1, width);
+    sidePanelWidth_ = qBound(80, width, 800);
+    if (settingsPage_) {
+        settingsPage_->setSidePanelWidth(sidePanelWidth_);
+    }
     QDir().mkpath(ProfileStore::defaultConfigDirectory());
     QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
     settings.setValue(QStringLiteral("ui/sidePanelWidth"), sidePanelWidth_);
     settings.sync();
+}
+
+void MainWindow::setSidePanelWidth(int width)
+{
+    sideButtonPanel_->setMinimumWidth(80);
+    sideButtonPanel_->setMaximumWidth(800);
+    saveSidePanelWidth(width);
+    if (!sideButtonPanel_->isVisible()) {
+        return;
+    }
+    const int panelIndex = splitter_->indexOf(sideButtonPanel_);
+    const int tabsIndex = splitter_->indexOf(tabs_);
+    QList<int> sizes = splitter_->sizes();
+    if (panelIndex < 0 || tabsIndex < 0 || sizes.size() != splitter_->count()) {
+        return;
+    }
+    sizes[panelIndex] = sidePanelWidth_;
+    sizes[tabsIndex] = qMax(1, splitter_->width() - sidePanelWidth_);
+    splitter_->setSizes(sizes);
 }
 
 void MainWindow::showTabContextMenu(int index, const QPoint &globalPosition)
@@ -1192,6 +1222,7 @@ void MainWindow::applyQuakeWindowMode()
             setWindowFlags(normalWindowFlags_ | Qt::FramelessWindowHint
                            | Qt::WindowStaysOnTopHint);
             quakeWindowFlagsApplied_ = true;
+            configureQuakeX11Animation(this, true, 0);
             if (isVisible()) {
                 show();
             }
@@ -1209,6 +1240,7 @@ void MainWindow::applyQuakeWindowMode()
     }
     if (quakeWindowFlagsApplied_) {
         const bool wasVisible = isVisible();
+        configureQuakeX11Animation(this, false, 0);
         setWindowFlags(normalWindowFlags_);
         quakeWindowFlagsApplied_ = false;
         if (wasVisible) {
@@ -1267,7 +1299,7 @@ QScreen *MainWindow::selectedQuakeScreen() const
 
 QRect MainWindow::quakeTargetGeometry(QScreen *screen) const
 {
-    return screen ? quakeSettings_.geometryForDisplay(screen->geometry()) : geometry();
+    return screen ? quakeSettings_.geometryForDisplay(quakeWorkArea(screen)) : geometry();
 }
 
 bool MainWindow::isWaylandSession() const
@@ -1306,9 +1338,21 @@ void MainWindow::showQuakeWindow(bool animate)
         quakeAnimation_->deleteLater();
         quakeAnimation_ = nullptr;
     }
+    const int duration = animate ? quakeSettings_.animationDurationMs : 0;
+    const bool nativeSlide = configureQuakeX11Animation(this, true, duration);
+    if (nativeSlide || duration <= 0) {
+        // KWin animates the complete window image. Keep the actual top-level
+        // geometry fixed on the selected screen, never move it off-screen.
+        setGeometry(target);
+        show();
+        raise();
+        activateWindow();
+        quakeTargetVisible_ = true;
+        return;
+    }
     if (!isVisible()) {
         QRect start = target;
-        start.moveTop(screen->geometry().top() - target.height() - 2);
+        start.moveTop(target.top() - target.height() - 2);
         setGeometry(start);
         show();
     }
@@ -1343,8 +1387,21 @@ void MainWindow::hideQuakeWindow(bool animate)
         return;
     }
 
+    const int duration = animate ? quakeSettings_.animationDurationMs : 0;
+    if (configureQuakeX11Animation(this, true, duration)) {
+        if (quakeAnimation_) {
+            quakeAnimation_->stop();
+            quakeAnimation_->deleteLater();
+            quakeAnimation_ = nullptr;
+        }
+        // The compositor clips and translates the image vertically; no second
+        // application animation, resize, or negative window position is needed.
+        quakeTargetVisible_ = false;
+        hide();
+        return;
+    }
     QRect target = geometry();
-    target.moveTop(screen->geometry().top() - target.height() - 2);
+    target.moveTop(quakeTargetGeometry(screen).top() - target.height() - 2);
     quakeTargetVisible_ = false;
     if (animate && quakeSettings_.animationDurationMs > 0) {
         animateQuakeGeometry(target, true);
@@ -1359,11 +1416,15 @@ void MainWindow::animateQuakeGeometry(const QRect &target, bool hideWhenFinished
         quakeAnimation_->stop();
         quakeAnimation_->deleteLater();
     }
-    auto *animation = new QPropertyAnimation(this, "geometry", this);
+    // Normalize width, height and horizontal position once, before the
+    // fallback slide. QPropertyAnimation changes only the vertical position.
+    setGeometry(QRect(QPoint(target.x(), geometry().y()), target.size()));
+    auto *animation = new QPropertyAnimation(this, "pos", this);
     quakeAnimation_ = animation;
     animation->setDuration(quakeSettings_.animationDurationMs);
-    animation->setStartValue(geometry());
-    animation->setEndValue(target);
+    animation->setStartValue(pos());
+    const QPoint endPosition(pos().x(), target.y());
+    animation->setEndValue(endPosition);
     animation->setEasingCurve(QEasingCurve::OutCubic);
     connect(animation, &QPropertyAnimation::finished, this, [this, animation, hideWhenFinished] {
         if (hideWhenFinished) {
@@ -1400,47 +1461,55 @@ void MainWindow::adjustQuakeGeometry(int widthDelta, int heightDelta)
     if (!screen) {
         return;
     }
-    const QSize display = screen->geometry().size();
+    const QRect quakeArea = quakeWorkArea(screen);
+    const QRect available = quakeArea;
+    const QSize display = (available.isEmpty() ? screen->geometry() : available).size();
+    if (display.isEmpty()) {
+        return;
+    }
     const auto adjust = [](int value, QuakeModeSettings::DimensionUnit unit,
-                           int deltaPixels, int displaySize, int minimumPixels,
-                           int minimumPercent) {
+                           int direction, int stepPixels, int displaySize,
+                           int minimumPixels, int minimumPercent) {
         int pixels = unit == QuakeModeSettings::DimensionUnit::Percent
             ? qRound(displaySize * value / 100.0) : value;
-        pixels = qBound(qMin(minimumPixels, displaySize), pixels + deltaPixels, displaySize);
+        pixels = qBound(qMin(minimumPixels, displaySize),
+                        pixels + direction * stepPixels, displaySize);
         if (unit == QuakeModeSettings::DimensionUnit::Percent) {
             return qBound(minimumPercent, qRound(pixels * 100.0 / displaySize), 100);
         }
         return pixels;
     };
     if (widthDelta != 0) {
+        const int stepPixels = quakeSettings_.geometryStepPixelsForDisplay(display.width());
         quakeSettings_.width = adjust(quakeSettings_.width, quakeSettings_.widthUnit,
-                                      widthDelta, display.width(), 320, 20);
+                                      widthDelta, stepPixels, display.width(), 320, 20);
     }
     if (heightDelta != 0) {
+        const int stepPixels = quakeSettings_.geometryStepPixelsForDisplay(display.height());
         quakeSettings_.height = adjust(quakeSettings_.height, quakeSettings_.heightUnit,
-                                       heightDelta, display.height(), 120, 10);
+                                       heightDelta, stepPixels, display.height(), 120, 10);
     }
     setQuakeModeSettings(quakeSettings_);
 }
 
 void MainWindow::increaseQuakeHeight()
 {
-    adjustQuakeGeometry(0, quakeSettings_.geometryStepPx);
+    adjustQuakeGeometry(0, 1);
 }
 
 void MainWindow::decreaseQuakeHeight()
 {
-    adjustQuakeGeometry(0, -quakeSettings_.geometryStepPx);
+    adjustQuakeGeometry(0, -1);
 }
 
 void MainWindow::increaseQuakeWidth()
 {
-    adjustQuakeGeometry(quakeSettings_.geometryStepPx, 0);
+    adjustQuakeGeometry(1, 0);
 }
 
 void MainWindow::decreaseQuakeWidth()
 {
-    adjustQuakeGeometry(-quakeSettings_.geometryStepPx, 0);
+    adjustQuakeGeometry(-1, 0);
 }
 
 void MainWindow::resetQuakeGeometry()
