@@ -11,15 +11,22 @@ navigation. It does not own or start a terminal process.
 
 ## Sections
 
-- **Profiles** opens the terminal profile editor.
+- **Profiles** contains the complete terminal profile editor. Apply saves validated
+  profiles; Revert changes restores the last saved profiles.
 - **Quake mode** enables the top-edge drop-down window, monitor selection,
-  Follow mouse, geometry, animation duration and geometry adjustment step.
-- **Keyboard shortcuts** opens the configurable application shortcut editor,
-  including the global Quake toggle and geometry actions.
-- **Appearance** contains terminal padding and tab-title settings.
-- **Tabs** controls tab position, horizontal side-button layout and close-button
-  visibility.
+  Follow mouse, optional hide on focus loss, geometry, animation duration and
+  geometry adjustment step.
+- **Keyboard shortcuts** contains the shortcut editor directly, including the
+  global Quake toggle and geometry actions. Apply is unavailable for conflicting
+  shortcuts; Revert changes restores the last saved shortcuts.
+- **Appearance** contains terminal padding, tab title source, path format and
+  tooltip fields. Changes are saved automatically.
+- **Tabs** controls tab position, horizontal side-button layout, side-panel width
+  and close-button visibility. Width changes and splitter drags save immediately.
 - **General** controls multiline-paste confirmation.
+
+Profile and shortcut drafts are retained while navigating between settings
+sections, but must be applied before closing the Settings tab to persist them.
 
 Application preferences are persisted in the existing `ui.ini`; terminal
 profiles remain in `profiles.ini`. The refactor does not reset existing

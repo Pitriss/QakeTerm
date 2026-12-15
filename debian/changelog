@@ -1,6 +1,10 @@
-qaketerm (0.1.0-1) UNRELEASED; urgency=medium
+qaketerm (0.1.0-1) trixie; urgency=medium
 
-  * Initial standalone Qt 6 and QTermWidget application skeleton.
-  * Add editable terminal profiles and tab placement selection.
+  * First functional standalone Qt 6 / QTermWidget release.
+  * Add configurable profiles, terminal tabs and inline settings editors.
+  * Add terminal context menus, runtime and full profile switching.
+  * Stabilize X11 Quake geometry and animation; support hide on focus loss.
+  * Build and smoke-test native amd64 and arm64 packages for Debian 13
+    and Devuan 6 using reusable GHCR images and compiler caches.
 
- -- Pitriss <5106460+Pitriss@users.noreply.github.com>  Wed, 09 Dec 2026 13:46:00 +0100
+ -- Pitriss <5106460+Pitriss@users.noreply.github.com>  Tue, 15 Dec 2026 10:50:00 +0100

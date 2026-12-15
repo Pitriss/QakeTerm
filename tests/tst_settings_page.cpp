@@ -1,9 +1,16 @@
 #include "SettingsPage.h"
 #include "TerminalTabWidget.h"
+#include "ProfileDialog.h"
+#include "ShortcutSettingsDialog.h"
+#include "TabTitleSettingsWidget.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QPushButton>
+#include <QKeySequenceEdit>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QStandardPaths>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -14,6 +21,11 @@ class SettingsPageTests final : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+    }
+
     void exposesSettingsSections()
     {
         SettingsPage page(static_cast<int>(QTabWidget::West), true,
@@ -85,6 +97,21 @@ private slots:
         page.setSidePanelWidth(425);
         QCOMPARE(width->value(), 425);
         QCOMPARE(widthSpy.count(), 0);
+
+        // The MainWindow saves and echoes the setting synchronously. Typing
+        // must still complete without Enter or an explicit Apply button.
+        connect(&page, &SettingsPage::sidePanelWidthChanged,
+                &page, &SettingsPage::setSidePanelWidth);
+        page.showSection(SettingsPage::Section::Tabs);
+        page.show();
+        auto *line = width->findChild<QLineEdit *>();
+        QVERIFY(line);
+        line->setFocus();
+        line->selectAll();
+        QTest::keyClicks(line, QStringLiteral("360"));
+        QCOMPARE(width->value(), 360);
+        QVERIFY(widthSpy.count() >= 1);
+        QCOMPARE(widthSpy.last().at(0).toInt(), 360);
     }
 
     void quakeSettingsControlsEmitAndRestoreValues()
@@ -97,6 +124,10 @@ private slots:
         auto *enabled = page.findChild<QCheckBox *>(QStringLiteral("quakeEnabledCheck"));
         auto *width = page.findChild<QSpinBox *>(QStringLiteral("quakeWidthSpin"));
         auto *followMouse = page.findChild<QCheckBox *>(QStringLiteral("quakeFollowMouseCheck"));
+        auto *hideOnFocusLoss = page.findChild<QCheckBox *>(
+            QStringLiteral("quakeHideOnFocusLossCheck"));
+        QVERIFY(hideOnFocusLoss);
+        QVERIFY(!hideOnFocusLoss->isChecked());
         auto *step = page.findChild<QSpinBox *>(QStringLiteral("quakeGeometryStepSpin"));
         auto *stepUnit = page.findChild<QComboBox *>(
             QStringLiteral("quakeGeometryStepUnitCombo"));
@@ -124,39 +155,97 @@ private slots:
         QCOMPARE(quakeSpy.count(), 1);
         updated = qvariant_cast<QuakeModeSettings>(quakeSpy.takeFirst().at(0));
         QVERIFY(updated.followMouse);
+        hideOnFocusLoss->setChecked(true);
+        QCOMPARE(quakeSpy.count(), 1);
+        updated = qvariant_cast<QuakeModeSettings>(quakeSpy.takeFirst().at(0));
+        QVERIFY(updated.hideOnFocusLoss);
 
         updated.height = 65;
         updated.animationDurationMs = 250;
         page.setQuakeModeSettings(updated);
         QCOMPARE(page.quakeModeSettings().height, 65);
+        QVERIFY(page.quakeModeSettings().hideOnFocusLoss);
+        QCOMPARE(quakeSpy.count(), 0);
         QCOMPARE(page.quakeModeSettings().animationDurationMs, 250);
         QCOMPARE(page.quakeModeSettings().geometryStep, 7);
         QCOMPARE(page.quakeModeSettings().geometryStepUnit,
                  QuakeModeSettings::DimensionUnit::Percent);
     }
 
-    void settingsActionsAreExposed()
+    void editorsAreEmbeddedAndSaveOrRevert()
     {
-        SettingsPage page(static_cast<int>(QTabWidget::West), false,
+        TerminalProfile original = TerminalProfile::defaultProfile();
+        original.name = QStringLiteral("Original profile");
+        SettingsPage page(static_cast<int>(QTabWidget::West), true,
                           static_cast<int>(TerminalTabWidget::CloseButtonMode::OnHover),
-                          true, 6);
-        QSignalSpy profilesSpy(&page, &SettingsPage::manageProfilesRequested);
-        QSignalSpy shortcutsSpy(&page, &SettingsPage::editKeyboardShortcutsRequested);
-        QSignalSpy appearanceSpy(&page, &SettingsPage::editTabTitleSettingsRequested);
+                          true, 6, nullptr, {}, {}, {original});
+        QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("manageProfilesButton")));
+        QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("editKeyboardShortcutsButton")));
+        QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("tabTitleSettingsButton")));
+        auto *profileEditor = page.findChild<ProfileEditor *>();
+        auto *shortcutEditor = page.findChild<ShortcutSettingsEditor *>();
+        auto *appearanceEditor = page.findChild<TabTitleSettingsWidget *>(
+            QStringLiteral("globalTabTitleSettingsEditor"));
+        QVERIFY(profileEditor && shortcutEditor && appearanceEditor);
+        QVERIFY(!profileEditor->isWindow());
+        QVERIFY(!shortcutEditor->isWindow());
 
-        auto *profiles = page.findChild<QPushButton *>(QStringLiteral("manageProfilesButton"));
-        auto *shortcuts = page.findChild<QPushButton *>(
-            QStringLiteral("editKeyboardShortcutsButton"));
-        auto *appearance = page.findChild<QPushButton *>(
-            QStringLiteral("tabTitleSettingsButton"));
-        QVERIFY(profiles && shortcuts && appearance);
+        auto *name = profileEditor->findChild<QLineEdit *>(QStringLiteral("profileNameEdit"));
+        auto *applyProfiles = page.findChild<QPushButton *>(QStringLiteral("applyProfilesButton"));
+        auto *revertProfiles = page.findChild<QPushButton *>(QStringLiteral("revertProfilesButton"));
+        QVERIFY(name && applyProfiles && revertProfiles);
+        QList<TerminalProfile> appliedProfiles;
+        connect(&page, &SettingsPage::profilesApplyRequested, &page,
+                [&](const QList<TerminalProfile> &profiles) {
+            appliedProfiles = profiles;
+            page.markProfilesSaved(profiles);
+        });
+        QCOMPARE(name->text(), original.name);
+        name->setText(QStringLiteral("Saved profile"));
+        applyProfiles->click();
+        QCOMPARE(appliedProfiles.size(), 1);
+        QCOMPARE(appliedProfiles.first().name, QStringLiteral("Saved profile"));
+        name->setText(QStringLiteral("Unsaved"));
+        revertProfiles->click();
+        QCOMPARE(name->text(), QStringLiteral("Saved profile"));
+        name->clear();
+        QList<TerminalProfile> invalidProfiles;
+        QString error;
+        QVERIFY(!profileEditor->collectProfiles(invalidProfiles, &error));
+        QVERIFY(!error.isEmpty());
+        revertProfiles->click();
 
-        profiles->click();
-        shortcuts->click();
-        appearance->click();
-        QCOMPARE(profilesSpy.count(), 1);
-        QCOMPARE(shortcutsSpy.count(), 1);
-        QCOMPARE(appearanceSpy.count(), 1);
+        auto *applyShortcuts = page.findChild<QPushButton *>(QStringLiteral("applyShortcutsButton"));
+        auto *revertShortcuts = page.findChild<QPushButton *>(QStringLiteral("revertShortcutsButton"));
+        auto *closeEditor = shortcutEditor->findChild<QKeySequenceEdit *>(
+            QStringLiteral("shortcutEditor_closeCurrentTab"));
+        QVERIFY(applyShortcuts && revertShortcuts && closeEditor);
+        QHash<QString, QKeySequence> appliedShortcuts;
+        connect(&page, &SettingsPage::shortcutsApplyRequested, &page,
+                [&](const QHash<QString, QKeySequence> &shortcuts) {
+            appliedShortcuts = shortcuts;
+            page.markShortcutsSaved(shortcuts);
+        });
+        closeEditor->setKeySequence(QKeySequence(QStringLiteral("Ctrl+T")));
+        QVERIFY(!applyShortcuts->isEnabled());
+        closeEditor->setKeySequence(QKeySequence(QStringLiteral("Alt+W")));
+        QVERIFY(applyShortcuts->isEnabled());
+        applyShortcuts->click();
+        QCOMPARE(appliedShortcuts.value(QStringLiteral("closeCurrentTab")),
+                 QKeySequence(QStringLiteral("Alt+W")));
+        closeEditor->clear();
+        revertShortcuts->click();
+        QCOMPARE(closeEditor->keySequence(), QKeySequence(QStringLiteral("Alt+W")));
+
+        int titleChanges = 0;
+        connect(&page, &SettingsPage::tabTitleSettingsChanged, &page,
+                [&](const TabTitleSettings &) { ++titleChanges; });
+        const auto controls = appearanceEditor->findChildren<QCheckBox *>();
+        QVERIFY(!controls.isEmpty());
+        controls.first()->setChecked(!controls.first()->isChecked());
+        QCOMPARE(titleChanges, 1);
+        page.setTabTitleSettings(TabTitleSettings{});
+        QCOMPARE(titleChanges, 1);
     }
 };
 

@@ -29,6 +29,16 @@ integration uses Qt DBus, supplied by Debian's `qt6-base-dev` build dependency
 and the `libqt6dbus6` runtime library.
 The X11 backend uses the optional Xlib development/runtime libraries.
 
+## Hide on focus loss
+
+Enable **Settings -> Quake mode -> Hide when focus leaves the window** to
+roll up the Quake window when another application receives focus. It is off
+by default. The existing slide/hide mechanism is used, preserving every
+terminal session. Own popups, context menus and modal dialogs do not trigger
+auto-hide; the window also remains visible if its global toggle is unavailable.
+The feature follows window activation, not a global mouse grab, so clicking a
+panel that deliberately leaves focus unchanged does not necessarily hide it.
+
 ## Geometry
 
 Settings control width and height independently in pixels or percent, horizontal

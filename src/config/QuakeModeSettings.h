@@ -19,6 +19,7 @@ struct QuakeModeSettings
     HorizontalAlignment alignment = HorizontalAlignment::Center;
     QString monitorName;
     bool followMouse = false;
+    bool hideOnFocusLoss = false;
     int animationDurationMs = 180;
     int geometryStep = 40;
     DimensionUnit geometryStepUnit = DimensionUnit::Pixels;

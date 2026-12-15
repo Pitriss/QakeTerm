@@ -250,17 +250,36 @@ add_executable(qaketerm-settings-page-tests
     tst_settings_page.cpp
     ../src/app/SettingsPage.cpp
     ../src/app/SettingsPage.h
+    ../src/app/ProfileDialog.cpp
+    ../src/app/ProfileDialog.h
+    ../src/app/ShortcutSettingsDialog.cpp
+    ../src/app/ShortcutSettingsDialog.h
+    ../src/app/TabTitleSettingsWidget.cpp
+    ../src/app/TabTitleSettingsWidget.h
+    ../src/app/ColorSchemePreview.cpp
+    ../src/app/ColorSchemePreview.h
+    ../src/config/ColorSchemeCatalog.cpp
+    ../src/config/ColorSchemeCatalog.h
+    ../src/config/TerminalProfile.cpp
+    ../src/config/TerminalProfile.h
+    ../src/config/TabTitleSettings.cpp
+    ../src/config/TabTitleSettings.h
+    ../src/config/ShortcutSettings.cpp
+    ../src/config/ShortcutSettings.h
 )
 
 target_include_directories(qaketerm-settings-page-tests
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/app
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/config
+        ${QTERMWIDGET_TEST_INCLUDE_DIR}
 )
 
 target_link_libraries(qaketerm-settings-page-tests
     PRIVATE
         Qt6::Widgets
         Qt6::Test
+        ${QTERMWIDGET_TEST_LIBRARY}
 )
 
 add_test(NAME qaketerm-settings-page COMMAND qaketerm-settings-page-tests)

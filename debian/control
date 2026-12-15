@@ -7,6 +7,7 @@ Build-Depends:
  cmake,
  qt6-base-dev,
  libx11-dev,
+ libxcb1-dev,
  libqtermwidget-dev
 Standards-Version: 4.7.2
 Rules-Requires-Root: no

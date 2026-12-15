@@ -29,17 +29,17 @@
 #include <QUuid>
 #include <utility>
 
-ProfileDialog::ProfileDialog(QList<TerminalProfile> profiles, QWidget *parent)
-    : QDialog(parent), profiles_(std::move(profiles))
+ProfileEditor::ProfileEditor(QList<TerminalProfile> profiles, QWidget *parent)
+    : QWidget(parent)
 {
     ColorSchemeCatalog::initialize();
 
-    setWindowTitle(tr("Terminal profiles"));
-    resize(760, 560);
-
     profileList_ = new QListWidget(this);
+    profileList_->setObjectName(QStringLiteral("profileList"));
     auto *addButton = new QPushButton(tr("Add"), this);
     auto *removeButton = new QPushButton(tr("Remove"), this);
+    addButton->setObjectName(QStringLiteral("profileAddButton"));
+    removeButton->setObjectName(QStringLiteral("profileRemoveButton"));
 
     auto *listButtons = new QHBoxLayout;
     listButtons->addWidget(addButton);
@@ -50,6 +50,7 @@ ProfileDialog::ProfileDialog(QList<TerminalProfile> profiles, QWidget *parent)
     listLayout->addLayout(listButtons);
 
     nameEdit_ = new QLineEdit(this);
+    nameEdit_->setObjectName(QStringLiteral("profileNameEdit"));
     shellEdit_ = new QLineEdit(this);
     argumentsEdit_ = new QLineEdit(this);
     workingDirectoryEdit_ = new QLineEdit(this);
@@ -154,34 +155,22 @@ ProfileDialog::ProfileDialog(QList<TerminalProfile> profiles, QWidget *parent)
     contentLayout->addLayout(listLayout, 1);
     contentLayout->addWidget(formScrollArea, 2);
 
-    auto *buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
-                                           this);
     auto *mainLayout = new QVBoxLayout(this);
+    mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->addLayout(contentLayout);
-    mainLayout->addWidget(buttonBox);
-
-    for (const TerminalProfile &profile : profiles_) {
-        profileList_->addItem(profile.name);
-    }
-    if (profiles_.isEmpty()) {
-        profiles_.append(TerminalProfile::defaultProfile());
-        profileList_->addItem(profiles_.constFirst().name);
-    }
 
     connect(profileList_, &QListWidget::currentRowChanged,
-            this, &ProfileDialog::handleProfileSelection);
-    connect(addButton, &QPushButton::clicked, this, &ProfileDialog::addProfile);
-    connect(removeButton, &QPushButton::clicked, this, &ProfileDialog::removeProfile);
+            this, &ProfileEditor::handleProfileSelection);
+    connect(addButton, &QPushButton::clicked, this, &ProfileEditor::addProfile);
+    connect(removeButton, &QPushButton::clicked, this, &ProfileEditor::removeProfile);
     connect(importColorSchemeButton_, &QPushButton::clicked,
-            this, &ProfileDialog::importColorScheme);
+            this, &ProfileEditor::importColorScheme);
     connect(browseBackgroundImageButton, &QPushButton::clicked,
-            this, &ProfileDialog::browseBackgroundImage);
+            this, &ProfileEditor::browseBackgroundImage);
     connect(clearBackgroundImageButton, &QPushButton::clicked,
-            this, &ProfileDialog::clearBackgroundImage);
+            this, &ProfileEditor::clearBackgroundImage);
     connect(backgroundImagePathEdit_, &QLineEdit::textChanged,
-            this, &ProfileDialog::updateBackgroundImagePreview);
-    connect(buttonBox, &QDialogButtonBox::accepted, this, &ProfileDialog::accept);
-    connect(buttonBox, &QDialogButtonBox::rejected, this, &ProfileDialog::reject);
+            this, &ProfileEditor::updateBackgroundImagePreview);
     connect(historyModeCombo_, &QComboBox::currentIndexChanged,
             this, [this] { updateHistoryControls(); });
     connect(fontFamilyCombo_, &QFontComboBox::currentFontChanged,
@@ -196,15 +185,40 @@ ProfileDialog::ProfileDialog(QList<TerminalProfile> profiles, QWidget *parent)
     refreshColorSchemeChoices();
     updateHistoryControls();
     updateFontPreview();
-    profileList_->setCurrentRow(0);
+    setProfiles(profiles);
 }
 
-QList<TerminalProfile> ProfileDialog::profiles() const
+void ProfileEditor::setProfiles(const QList<TerminalProfile> &profiles)
+{
+    const QString selectedId = currentProfileIndex_ >= 0
+        && currentProfileIndex_ < profiles_.size()
+        ? profiles_.at(currentProfileIndex_).id : QString();
+    profiles_ = profiles;
+    if (profiles_.isEmpty()) {
+        profiles_.append(TerminalProfile::defaultProfile());
+    }
+    currentProfileIndex_ = -1;
+    int selectedRow = 0;
+    {
+        const QSignalBlocker blocker(profileList_);
+        profileList_->clear();
+        for (int row = 0; row < profiles_.size(); ++row) {
+            profileList_->addItem(profiles_.at(row).name);
+            if (profiles_.at(row).id == selectedId) {
+                selectedRow = row;
+            }
+        }
+        profileList_->setCurrentRow(selectedRow);
+    }
+    loadProfile(selectedRow);
+}
+
+QList<TerminalProfile> ProfileEditor::profiles() const
 {
     return profiles_;
 }
 
-void ProfileDialog::handleProfileSelection(int row)
+void ProfileEditor::handleProfileSelection(int row)
 {
     if (currentProfileIndex_ >= 0) {
         saveCurrentProfile();
@@ -212,7 +226,7 @@ void ProfileDialog::handleProfileSelection(int row)
     loadProfile(row);
 }
 
-void ProfileDialog::addProfile()
+void ProfileEditor::addProfile()
 {
     if (currentProfileIndex_ >= 0) {
         saveCurrentProfile();
@@ -226,7 +240,7 @@ void ProfileDialog::addProfile()
     profileList_->setCurrentRow(profiles_.size() - 1);
 }
 
-void ProfileDialog::removeProfile()
+void ProfileEditor::removeProfile()
 {
     const int row = profileList_->currentRow();
     if (row < 0 || profiles_.size() <= 1) {
@@ -242,10 +256,15 @@ void ProfileDialog::removeProfile()
         profiles_.removeAt(row);
         delete profileList_->takeItem(row);
     }
-    profileList_->setCurrentRow(qMin(row, profiles_.size() - 1));
+    const int nextRow = qMin(row, static_cast<int>(profiles_.size()) - 1);
+    {
+        const QSignalBlocker blocker(profileList_);
+        profileList_->setCurrentRow(nextRow);
+    }
+    loadProfile(nextRow);
 }
 
-void ProfileDialog::importColorScheme()
+void ProfileEditor::importColorScheme()
 {
     const QString sourcePath = QFileDialog::getOpenFileName(
         this,
@@ -269,7 +288,7 @@ void ProfileDialog::importColorScheme()
     refreshColorSchemeChoices(importedPath);
 }
 
-bool ProfileDialog::saveCurrentProfile()
+bool ProfileEditor::saveCurrentProfile()
 {
     if (currentProfileIndex_ < 0 || currentProfileIndex_ >= profiles_.size()) {
         return false;
@@ -305,7 +324,7 @@ bool ProfileDialog::saveCurrentProfile()
     return true;
 }
 
-void ProfileDialog::loadProfile(int row)
+void ProfileEditor::loadProfile(int row)
 {
     currentProfileIndex_ = row;
     if (row < 0 || row >= profiles_.size()) {
@@ -361,7 +380,7 @@ void ProfileDialog::loadProfile(int row)
     updateBackgroundImagePreview();
 }
 
-void ProfileDialog::browseBackgroundImage()
+void ProfileEditor::browseBackgroundImage()
 {
     const QString path = QFileDialog::getOpenFileName(this, tr("Choose terminal background image"),
         backgroundImagePathEdit_->text(),
@@ -371,12 +390,12 @@ void ProfileDialog::browseBackgroundImage()
     }
 }
 
-void ProfileDialog::clearBackgroundImage()
+void ProfileEditor::clearBackgroundImage()
 {
     backgroundImagePathEdit_->clear();
 }
 
-void ProfileDialog::updateBackgroundImagePreview()
+void ProfileEditor::updateBackgroundImagePreview()
 {
     const QString path = backgroundImagePathEdit_->text().trimmed();
     if (path.isEmpty()) {
@@ -402,19 +421,19 @@ void ProfileDialog::updateBackgroundImagePreview()
         previewSize, Qt::KeepAspectRatio, Qt::SmoothTransformation));
 }
 
-void ProfileDialog::updateHistoryControls()
+void ProfileEditor::updateHistoryControls()
 {
     historyLinesSpin_->setEnabled(historyModeCombo_->currentData().toInt() == 1);
 }
 
-void ProfileDialog::updateFontPreview()
+void ProfileEditor::updateFontPreview()
 {
     QFont previewFont = fontFamilyCombo_->currentFont();
     previewFont.setPointSize(fontSizeSpin_->value());
     fontPreviewLabel_->setFont(previewFont);
 }
 
-void ProfileDialog::refreshColorSchemeChoices(const QString &preferredReference)
+void ProfileEditor::refreshColorSchemeChoices(const QString &preferredReference)
 {
     const QString previousReference = preferredReference.isEmpty()
         ? currentColorSchemeReference() : preferredReference;
@@ -453,7 +472,7 @@ void ProfileDialog::refreshColorSchemeChoices(const QString &preferredReference)
     updateColorSchemePreview();
 }
 
-void ProfileDialog::updateColorSchemePreview()
+void ProfileEditor::updateColorSchemePreview()
 {
     ColorSchemePreviewData preview;
     QString error;
@@ -465,7 +484,7 @@ void ProfileDialog::updateColorSchemePreview()
     }
 }
 
-QString ProfileDialog::currentColorSchemeReference() const
+QString ProfileEditor::currentColorSchemeReference() const
 {
     const int index = colorSchemeCombo_->currentIndex();
     if (index >= 0 && colorSchemeCombo_->currentText() == colorSchemeCombo_->itemText(index)) {
@@ -474,16 +493,56 @@ QString ProfileDialog::currentColorSchemeReference() const
     return colorSchemeCombo_->currentText().trimmed();
 }
 
+bool ProfileEditor::collectProfiles(QList<TerminalProfile> &profiles, QString *error)
+{
+    if (error) {
+        error->clear();
+    }
+    if (!saveCurrentProfile()) {
+        if (error) {
+            *error = tr("No profile is selected.");
+        }
+        return false;
+    }
+    for (const TerminalProfile &profile : profiles_) {
+        QString validationError;
+        if (!profile.isValid(&validationError)) {
+            if (error) {
+                *error = tr("Profile '%1': %2").arg(profile.name, validationError);
+            }
+            return false;
+        }
+    }
+    profiles = profiles_;
+    return true;
+}
+
+ProfileDialog::ProfileDialog(QList<TerminalProfile> profiles, QWidget *parent)
+    : QDialog(parent)
+{
+    setWindowTitle(tr("Terminal profiles"));
+    resize(760, 560);
+    auto *layout = new QVBoxLayout(this);
+    editor_ = new ProfileEditor(std::move(profiles), this);
+    layout->addWidget(editor_, 1);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, this, &ProfileDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &ProfileDialog::reject);
+}
+
+QList<TerminalProfile> ProfileDialog::profiles() const
+{
+    return editor_->profiles();
+}
+
 void ProfileDialog::accept()
 {
-    saveCurrentProfile();
-    for (const TerminalProfile &profile : profiles_) {
-        QString error;
-        if (!profile.isValid(&error)) {
-            QMessageBox::warning(this, tr("Invalid profile"),
-                                 tr("Profile '%1': %2").arg(profile.name, error));
-            return;
-        }
+    QList<TerminalProfile> profiles;
+    QString error;
+    if (!editor_->collectProfiles(profiles, &error)) {
+        QMessageBox::warning(this, tr("Invalid profile"), error);
+        return;
     }
     QDialog::accept();
 }

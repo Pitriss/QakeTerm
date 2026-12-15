@@ -23,6 +23,7 @@ void TerminalPage::setTerminal(QTermWidget *terminal)
 
     auto *pageLayout = static_cast<QVBoxLayout *>(layout());
     if (terminal_) {
+        disconnect(terminal_, nullptr, this, nullptr);
         pageLayout->removeWidget(terminal_);
         terminal_->setParent(nullptr);
     }
@@ -31,6 +32,11 @@ void TerminalPage::setTerminal(QTermWidget *terminal)
     if (terminal_) {
         terminal_->setParent(this);
         pageLayout->addWidget(terminal_);
+        terminal_->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(terminal_, &QWidget::customContextMenuRequested, this,
+                [this](const QPoint &position) {
+            emit terminalContextMenuRequested(terminal_->mapToGlobal(position));
+        });
     }
 }
 

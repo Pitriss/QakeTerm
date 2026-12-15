@@ -14,21 +14,21 @@ The current functional slice provides:
 - Left, bottom or right tab navigation. Both side positions can use a resizable
   horizontal button panel; the panel moves to the selected side. Vertical side
   tabs and bottom tabs use the native QTabBar.
-- Editable terminal profiles with shell, arguments, working directory, environment, font, color scheme, automatic `.colorscheme` wallpaper detection (with an explicit profile image override) and scrollback. A tab context menu can switch the active terminal to another profile; appearance and scrollback update immediately while shell launch settings remain unchanged.
+- Editable terminal profiles with shell, arguments, working directory, environment, font, color scheme, automatic `.colorscheme` wallpaper detection (with an explicit profile image override) and scrollback. A terminal context menu can switch appearance and scrollback without restarting the shell, or restart the session in place using Full profile after confirmation. The menu also offers font and scrollback settings.
 - Configurable tab titles: working directory plus foreground process or shell, OSC title, foreground process, shell or profile name. Global defaults can be overridden per profile; tooltip fields are independently selectable.
 - Foreground process and working directory discovery from QTermWidget's foreground process group and Linux `/proc`; Bash also emits OSC 0 titles. Session-local manual rename with F2, double-click or context menu takes precedence over automatic titles.
 - Horizontal side-panel buttons contain their own close button; the close button is not a separate adjacent column.
-- Optional Quake mode: frameless always-on-top drop-down window, top-edge slide animation on X11, global toggle through X11 root-key grabs or XDG Desktop Portal GlobalShortcuts on Wayland, configurable width/height units, alignment, monitor selection, Follow mouse, animation duration and geometry adjustment shortcuts. If global registration fails, QakeTerm stays visible. On Wayland the compositor controls placement, so top-edge geometry and slide animation are not guaranteed.
+- Optional Quake mode: frameless always-on-top drop-down window, top-edge slide animation on X11, global toggle through X11 root-key grabs or XDG Desktop Portal GlobalShortcuts on Wayland, configurable width/height units, alignment, monitor selection, Follow mouse, animation duration, hide on focus loss and geometry adjustment shortcuts. If global registration fails, QakeTerm stays visible. On Wayland the compositor controls placement, so top-edge geometry and slide animation are not guaranteed.
 - System Qt theme/style inheritance; no forced application-wide stylesheet.
 
-The Quake mode source implementation is present, but its local build, interactive desktop behavior and hosted Debian CI runs still need verification. The following are planned but **not implemented yet**: persistent PTY/session runtime, crash recovery, persistent tab rename, close lock (including Ctrl+D/EOF), read-only mode, CPU/RAM monitoring and optional system-tray behavior.
+Quake geometry and animation have been tested locally under Plasma/X11. Hosted package jobs and other desktop environments require separate verification. The following are planned but **not implemented yet**: persistent PTY/session runtime, crash recovery, persistent tab rename, close lock (including Ctrl+D/EOF), read-only mode, CPU/RAM monitoring and optional system-tray behavior.
 There is no workspace manager in the initial scope. Named workspaces are deferred to a low-priority future milestone. Konsole KPart and kitty are also deferred; they are not build or runtime dependencies.
 
 ## Architecture priorities
 
 1. Complete and validate the Quake-mode drop-down workflow, including monitor behavior and global shortcut fallback.
 2. Add optional system-tray integration with click-to-toggle behavior.
-3. Verify Debian 13 amd64 and arm64 package/test CI on GitHub Actions.
+3. Verify Debian 13 and Devuan 6 native amd64 and arm64 package/test CI on GitHub Actions.
 4. Separate session/process lifetime from the GUI and terminal renderer, then prove crash recovery with a PTY/session-runtime PoC.
 5. Complete tab controls: persistent rename, close lock, Ctrl+D/EOF guard and read-only mode.
 6. Add process resource monitoring and consider split views.
@@ -38,10 +38,10 @@ Restoring tab metadata is not the same as preserving a running process. QakeTerm
 
 ## Dependencies
 
-On Debian 13 (Trixie):
+On Debian 13 (Trixie) and Devuan 6 (Excalibur):
 
 ```sh
-sudo apt install build-essential cmake qt6-base-dev libx11-dev libqtermwidget-dev
+sudo apt install build-essential cmake qt6-base-dev libx11-dev libxcb1-dev libqtermwidget-dev
 ```
 
 The Debian development package is `libqtermwidget-dev`; the runtime library is `libqtermwidget6-2`. QTermWidget is the Qt 6 embeddable terminal widget from LXQt. It is the only terminal backend used by this initial implementation.
@@ -62,9 +62,11 @@ Or run the project helper:
 bash tools/ci/check.sh
 ```
 
-GitHub Actions builds and tests Debian 13 packages for both `amd64` and `arm64`.
-Each architecture job uploads its `.deb` package as a workflow artifact; ARM64
-runs in a Debian ARM64 container under QEMU emulation.
+GitHub Actions builds four native packages on version tags: Debian 13 and
+Devuan 6, each for `amd64` and `arm64`. Reusable GHCR build images are prepared
+separately, and compiler caches are restored from previous release tags.
+Each package is installed and started in a clean matching container. The
+release is published only after all four jobs pass. See [CI](docs/CI.md).
 
 ## Configuration
 

@@ -1,0 +1,4 @@
+# Devuan is a community multi-architecture base, pinned to an OCI index digest.
+# Apt packages are obtained from the signed distribution repositories.
+debian13 debian:trixie
+devuan6 arfshl/devuan:excalibur@sha256:628ac02d4433478aa9fd879749014777a1eb8aeb42b09db6d95cf0fa15a652a7

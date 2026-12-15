@@ -14,6 +14,7 @@ private slots:
         const QuakeModeSettings settings = QuakeModeSettings::defaults();
         QVERIFY(settings.isValid());
         QVERIFY(!settings.enabled);
+        QVERIFY(!settings.hideOnFocusLoss);
         QCOMPARE(settings.width, 100);
         QCOMPARE(settings.widthUnit, QuakeModeSettings::DimensionUnit::Percent);
         QCOMPARE(settings.height, 50);
@@ -99,6 +100,16 @@ private slots:
         QCOMPARE(settings.geometryStepUnit, QuakeModeSettings::DimensionUnit::Pixels);
     }
 
+    void focusLossDefaultsOffForExistingConfiguration()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings settings(directory.filePath(QStringLiteral("ui.ini")), QSettings::IniFormat);
+        settings.setValue(QStringLiteral("quake/enabled"), true);
+        settings.sync();
+        QVERIFY(!QuakeModeSettings::load(settings).hideOnFocusLoss);
+    }
+
     void fullPercentUsesEntireAvailableArea()
     {
         QuakeModeSettings settings;
@@ -128,6 +139,7 @@ private slots:
         expected.alignment = QuakeModeSettings::HorizontalAlignment::Right;
         expected.monitorName = QStringLiteral("DP-2-3-3");
         expected.followMouse = true;
+        expected.hideOnFocusLoss = true;
         expected.animationDurationMs = 325;
         expected.geometryStep = 5;
         expected.geometryStepUnit = QuakeModeSettings::DimensionUnit::Percent;
@@ -143,6 +155,7 @@ private slots:
         QCOMPARE(actual.alignment, expected.alignment);
         QCOMPARE(actual.monitorName, expected.monitorName);
         QCOMPARE(actual.followMouse, expected.followMouse);
+        QCOMPARE(actual.hideOnFocusLoss, expected.hideOnFocusLoss);
         QCOMPARE(actual.animationDurationMs, expected.animationDurationMs);
         QCOMPARE(actual.geometryStep, expected.geometryStep);
         QCOMPARE(actual.geometryStepUnit, expected.geometryStepUnit);

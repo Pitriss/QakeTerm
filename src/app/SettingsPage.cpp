@@ -1,12 +1,18 @@
 #include "SettingsPage.h"
 
 #include "TerminalTabWidget.h"
+#include "ProfileDialog.h"
+#include "ShortcutSettingsDialog.h"
+#include "TabTitleSettingsWidget.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMessageBox>
+#include <QScrollArea>
+#include <QSizePolicy>
 #include <QKeyEvent>
 #include <QPushButton>
 #include <QSpinBox>
@@ -34,17 +40,6 @@ protected:
     }
 };
 
-QWidget *makeDescriptionPage(const QString &description, QWidget *parent)
-{
-    auto *page = new QWidget(parent);
-    auto *layout = new QVBoxLayout(page);
-    auto *label = new QLabel(description, page);
-    label->setWordWrap(true);
-    layout->addWidget(label);
-    layout->addStretch(1);
-    return page;
-}
-
 } // namespace
 
 SettingsPage::SettingsPage(int tabPosition,
@@ -54,9 +49,17 @@ SettingsPage::SettingsPage(int tabPosition,
                            int terminalPadding,
                            QWidget *parent,
                            const QuakeModeSettings &quakeSettings,
-                           const QStringList &monitorNames)
-    : QWidget(parent)
+                           const QStringList &monitorNames,
+                           const QList<TerminalProfile> &profiles,
+                           const QHash<QString, QKeySequence> &shortcuts,
+                           const TabTitleSettings &titleSettings)
+    : QWidget(parent),
+      savedProfiles_(profiles.isEmpty() ? QList<TerminalProfile>{TerminalProfile::defaultProfile()}
+                                        : profiles),
+      savedShortcuts_(shortcuts)
 {
+    // Embedded editors must not enlarge the Quake window on small displays.
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     auto *mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(0, 0, 0, 0);
 
@@ -64,15 +67,32 @@ SettingsPage::SettingsPage(int tabPosition,
     sections_->setObjectName(QStringLiteral("settingsSections"));
     mainLayout->addWidget(sections_);
 
-    auto *profilesPage = makeDescriptionPage(
-        tr("Manage terminal profiles used when creating new tabs. Existing terminals can "
-           "switch their appearance and scrollback without restarting their shell."), this);
-    auto *profilesLayout = qobject_cast<QVBoxLayout *>(profilesPage->layout());
-    auto *manageProfilesButton = new QPushButton(tr("Manage profiles..."), profilesPage);
-    manageProfilesButton->setObjectName(QStringLiteral("manageProfilesButton"));
-    profilesLayout->insertWidget(1, manageProfilesButton);
-    connect(manageProfilesButton, &QPushButton::clicked,
-            this, &SettingsPage::manageProfilesRequested);
+    auto *profilesPage = new QWidget(this);
+    auto *profilesLayout = new QVBoxLayout(profilesPage);
+    profileEditor_ = new ProfileEditor(savedProfiles_, profilesPage);
+    profileEditor_->setObjectName(QStringLiteral("profileEditor"));
+    profilesLayout->addWidget(profileEditor_, 1);
+    auto *profileButtons = new QHBoxLayout;
+    auto *saveProfilesButton = new QPushButton(tr("Apply profiles"), profilesPage);
+    saveProfilesButton->setObjectName(QStringLiteral("applyProfilesButton"));
+    auto *revertProfilesButton = new QPushButton(tr("Revert changes"), profilesPage);
+    revertProfilesButton->setObjectName(QStringLiteral("revertProfilesButton"));
+    profileButtons->addStretch(1);
+    profileButtons->addWidget(revertProfilesButton);
+    profileButtons->addWidget(saveProfilesButton);
+    profilesLayout->addLayout(profileButtons);
+    connect(saveProfilesButton, &QPushButton::clicked, this, [this] {
+        QList<TerminalProfile> updated;
+        QString error;
+        if (!profileEditor_->collectProfiles(updated, &error)) {
+            QMessageBox::warning(this, tr("Invalid profile"), error);
+            return;
+        }
+        emit profilesApplyRequested(updated);
+    });
+    connect(revertProfilesButton, &QPushButton::clicked, this, [this] {
+        profileEditor_->setProfiles(savedProfiles_);
+    });
     sections_->addTab(profilesPage, tr("Profiles"));
 
     auto *quakePage = new QWidget(this);
@@ -137,6 +157,11 @@ SettingsPage::SettingsPage(int tabPosition,
                                            quakePage);
     quakeFollowMouseCheck_->setObjectName(QStringLiteral("quakeFollowMouseCheck"));
     quakeForm->addRow(QString(), quakeFollowMouseCheck_);
+    quakeHideOnFocusLossCheck_ = new QCheckBox(tr("Hide when focus leaves the window"), quakePage);
+    quakeHideOnFocusLossCheck_->setObjectName(QStringLiteral("quakeHideOnFocusLossCheck"));
+    quakeHideOnFocusLossCheck_->setToolTip(tr("Hide Quake mode when another application "
+        "takes focus, without closing terminal sessions."));
+    quakeForm->addRow(QString(), quakeHideOnFocusLossCheck_);
 
     quakeAnimationSpin_ = new QSpinBox(quakePage);
     quakeAnimationSpin_->setObjectName(QStringLiteral("quakeAnimationDurationSpin"));
@@ -200,6 +225,7 @@ SettingsPage::SettingsPage(int tabPosition,
     const auto emitQuakeSettings = [this] { emit quakeModeSettingsChanged(quakeModeSettings()); };
     connect(quakeEnabledCheck_, &QCheckBox::toggled, this, emitQuakeSettings);
     connect(quakeFollowMouseCheck_, &QCheckBox::toggled, this, emitQuakeSettings);
+    connect(quakeHideOnFocusLossCheck_, &QCheckBox::toggled, this, emitQuakeSettings);
     connect(quakeWidthSpin_, qOverload<int>(&QSpinBox::valueChanged), this, emitQuakeSettings);
     connect(quakeHeightSpin_, qOverload<int>(&QSpinBox::valueChanged), this, emitQuakeSettings);
     connect(quakeAnimationSpin_, qOverload<int>(&QSpinBox::valueChanged), this, emitQuakeSettings);
@@ -225,15 +251,31 @@ SettingsPage::SettingsPage(int tabPosition,
     connect(quakeMonitorCombo_, qOverload<int>(&QComboBox::currentIndexChanged),
             this, emitQuakeSettings);
 
-    auto *shortcutsPage = makeDescriptionPage(
-        tr("Configure application shortcuts. Window shortcuts remain available while a "
-           "terminal widget has keyboard focus."), this);
-    auto *shortcutsLayout = qobject_cast<QVBoxLayout *>(shortcutsPage->layout());
-    auto *editShortcutsButton = new QPushButton(tr("Edit keyboard shortcuts..."), shortcutsPage);
-    editShortcutsButton->setObjectName(QStringLiteral("editKeyboardShortcutsButton"));
-    shortcutsLayout->insertWidget(1, editShortcutsButton);
-    connect(editShortcutsButton, &QPushButton::clicked,
-            this, &SettingsPage::editKeyboardShortcutsRequested);
+    auto *shortcutsPage = new QWidget(this);
+    auto *shortcutsLayout = new QVBoxLayout(shortcutsPage);
+    shortcutEditor_ = new ShortcutSettingsEditor(savedShortcuts_, shortcutsPage);
+    shortcutEditor_->setObjectName(QStringLiteral("shortcutSettingsEditor"));
+    shortcutsLayout->addWidget(shortcutEditor_, 1);
+    auto *shortcutButtons = new QHBoxLayout;
+    auto *saveShortcutsButton = new QPushButton(tr("Apply shortcuts"), shortcutsPage);
+    saveShortcutsButton->setObjectName(QStringLiteral("applyShortcutsButton"));
+    auto *revertShortcutsButton = new QPushButton(tr("Revert changes"), shortcutsPage);
+    revertShortcutsButton->setObjectName(QStringLiteral("revertShortcutsButton"));
+    shortcutButtons->addStretch(1);
+    shortcutButtons->addWidget(revertShortcutsButton);
+    shortcutButtons->addWidget(saveShortcutsButton);
+    shortcutsLayout->addLayout(shortcutButtons);
+    saveShortcutsButton->setEnabled(shortcutEditor_->isValid());
+    connect(shortcutEditor_, &ShortcutSettingsEditor::validityChanged,
+            saveShortcutsButton, &QPushButton::setEnabled);
+    connect(saveShortcutsButton, &QPushButton::clicked, this, [this] {
+        if (shortcutEditor_->isValid()) {
+            emit shortcutsApplyRequested(shortcutEditor_->shortcuts());
+        }
+    });
+    connect(revertShortcutsButton, &QPushButton::clicked, this, [this] {
+        shortcutEditor_->setShortcuts(savedShortcuts_);
+    });
     sections_->addTab(shortcutsPage, tr("Keyboard shortcuts"));
 
     auto *appearancePage = new QWidget(this);
@@ -247,15 +289,22 @@ SettingsPage::SettingsPage(int tabPosition,
     appearanceForm->addRow(tr("Terminal padding"), paddingSpin);
     appearanceLayout->addLayout(appearanceForm);
 
-    auto *tabTitleButton = new QPushButton(tr("Tab title settings..."), appearancePage);
-    tabTitleButton->setObjectName(QStringLiteral("tabTitleSettingsButton"));
-    appearanceLayout->addWidget(tabTitleButton);
-    appearanceLayout->addStretch(1);
+    tabTitleEditor_ = new TabTitleSettingsWidget(appearancePage);
+    tabTitleEditor_->setObjectName(QStringLiteral("globalTabTitleSettingsEditor"));
+    tabTitleEditor_->setSettings(titleSettings);
+    appearanceLayout->addWidget(tabTitleEditor_, 1);
+    auto *appearanceNote = new QLabel(tr("Changes are saved automatically."), appearancePage);
+    appearanceNote->setWordWrap(true);
+    appearanceLayout->addWidget(appearanceNote);
     connect(paddingSpin, qOverload<int>(&QSpinBox::valueChanged),
             this, &SettingsPage::terminalPaddingChanged);
-    connect(tabTitleButton, &QPushButton::clicked,
-            this, &SettingsPage::editTabTitleSettingsRequested);
-    sections_->addTab(appearancePage, tr("Appearance"));
+    connect(tabTitleEditor_, &TabTitleSettingsWidget::settingsChanged,
+            this, &SettingsPage::tabTitleSettingsChanged);
+    auto *appearanceScroll = new QScrollArea(this);
+    appearanceScroll->setFrameShape(QFrame::NoFrame);
+    appearanceScroll->setWidgetResizable(true);
+    appearanceScroll->setWidget(appearancePage);
+    sections_->addTab(appearanceScroll, tr("Appearance"));
 
     auto *tabsPage = new QWidget(this);
     auto *tabsLayout = new QVBoxLayout(tabsPage);
@@ -291,9 +340,13 @@ SettingsPage::SettingsPage(int tabPosition,
     sidePanelWidthSpin_ = new QSpinBox(tabsPage);
     sidePanelWidthSpin_->setObjectName(QStringLiteral("sidePanelWidthSpin"));
     sidePanelWidthSpin_->setRange(80, 800);
+    sidePanelWidthSpin_->setKeyboardTracking(true);
     sidePanelWidthSpin_->setSuffix(tr(" px"));
     sidePanelWidthSpin_->setValue(210);
     tabsForm->addRow(tr("Side panel width"), sidePanelWidthSpin_);
+    auto *widthNote = new QLabel(tr("Side panel width is saved automatically."), tabsPage);
+    widthNote->setWordWrap(true);
+    tabsForm->addRow(QString(), widthNote);
     connect(sideTabLayoutCombo_, qOverload<int>(&QComboBox::currentIndexChanged),
             this, [this](int) {
         const int position = tabPositionCombo_->currentData().toInt();
@@ -354,8 +407,34 @@ void SettingsPage::setTerminalPadding(int padding)
 
 void SettingsPage::setSidePanelWidth(int width)
 {
+    const int bounded = qBound(80, width, 800);
+    // Do not write the same value back while the user is typing it. This
+    // preserves the spin box's text and cursor during the synchronous save.
+    if (sidePanelWidthSpin_->value() == bounded) {
+        return;
+    }
     const QSignalBlocker blocker(sidePanelWidthSpin_);
-    sidePanelWidthSpin_->setValue(qBound(80, width, 800));
+    sidePanelWidthSpin_->setValue(bounded);
+}
+
+void SettingsPage::showSection(Section section)
+{
+    sections_->setCurrentIndex(static_cast<int>(section));
+}
+
+void SettingsPage::markProfilesSaved(const QList<TerminalProfile> &profiles)
+{
+    savedProfiles_ = profiles;
+}
+
+void SettingsPage::markShortcutsSaved(const QHash<QString, QKeySequence> &shortcuts)
+{
+    savedShortcuts_ = shortcuts;
+}
+
+void SettingsPage::setTabTitleSettings(const TabTitleSettings &settings)
+{
+    tabTitleEditor_->setSettings(settings);
 }
 
 void SettingsPage::setConfirmMultilinePasteEnabled(bool enabled)
@@ -375,6 +454,7 @@ void SettingsPage::setQuakeModeSettings(const QuakeModeSettings &settings)
     const QSignalBlocker alignmentBlocker(quakeAlignmentCombo_);
     const QSignalBlocker monitorBlocker(quakeMonitorCombo_);
     const QSignalBlocker followBlocker(quakeFollowMouseCheck_);
+    const QSignalBlocker focusLossBlocker(quakeHideOnFocusLossCheck_);
     const QSignalBlocker animationBlocker(quakeAnimationSpin_);
     const QSignalBlocker stepBlocker(quakeGeometryStepSpin_);
     const QSignalBlocker stepUnitBlocker(quakeGeometryStepUnitCombo_);
@@ -403,6 +483,7 @@ void SettingsPage::setQuakeModeSettings(const QuakeModeSettings &settings)
     int monitorIndex = quakeMonitorCombo_->findData(settings.monitorName);
     quakeMonitorCombo_->setCurrentIndex(monitorIndex >= 0 ? monitorIndex : 0);
     quakeFollowMouseCheck_->setChecked(settings.followMouse);
+    quakeHideOnFocusLossCheck_->setChecked(settings.hideOnFocusLoss);
     quakeAnimationSpin_->setValue(settings.animationDurationMs);
     quakeGeometryStepUnitCombo_->setCurrentIndex(quakeGeometryStepUnitCombo_->findData(
         static_cast<int>(settings.geometryStepUnit)));
@@ -427,6 +508,7 @@ QuakeModeSettings SettingsPage::quakeModeSettings() const
         quakeAlignmentCombo_->currentData().toInt());
     settings.monitorName = quakeMonitorCombo_->currentData().toString();
     settings.followMouse = quakeFollowMouseCheck_->isChecked();
+    settings.hideOnFocusLoss = quakeHideOnFocusLossCheck_->isChecked();
     settings.animationDurationMs = quakeAnimationSpin_->value();
     settings.geometryStep = quakeGeometryStepSpin_->value();
     settings.geometryStepUnit = static_cast<QuakeModeSettings::DimensionUnit>(

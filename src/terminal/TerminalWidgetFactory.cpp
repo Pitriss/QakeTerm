@@ -8,6 +8,7 @@
 #include <QImageReader>
 #include <QFont>
 #include <QPalette>
+#include <QPointer>
 #include <QProcessEnvironment>
 #include <utility>
 #include <qtermwidget.h>
@@ -55,6 +56,52 @@ QTermWidget *TerminalWidgetFactory::create(const TerminalProfile &profile,
         return nullptr;
     }
     return terminal;
+}
+
+QTermWidget *TerminalWidgetFactory::createStarted(const TerminalProfile &profile,
+                                                    QWidget *parent,
+                                                    QString *error)
+{
+    if (error) {
+        error->clear();
+    }
+    const QString directory = profile.workingDirectory.isEmpty()
+        ? QDir::homePath() : profile.workingDirectory;
+    const QFileInfo directoryInfo(directory);
+    if (!directoryInfo.isDir() || !directoryInfo.isExecutable()) {
+        if (error) {
+            *error = QStringLiteral("Cannot enter working directory '%1'.").arg(directory);
+        }
+        return nullptr;
+    }
+    // QTermWidget silently falls back to another shell if the configured
+    // absolute path is missing. Full profile switching must not do that.
+    const QFileInfo programInfo(profile.shellProgram);
+    if (QDir::isAbsolutePath(profile.shellProgram)
+        && (!programInfo.isFile() || !programInfo.isExecutable())) {
+        if (error) {
+            *error = QStringLiteral("Shell '%1' is not executable.").arg(profile.shellProgram);
+        }
+        return nullptr;
+    }
+    QPointer<QTermWidget> terminal(create(profile, parent, error));
+    if (!terminal) {
+        return nullptr;
+    }
+    bool finishedDuringStart = false;
+    const auto finishedConnection = QObject::connect(terminal.data(), &QTermWidget::finished,
+        terminal.data(), [&finishedDuringStart] { finishedDuringStart = true; });
+    terminal->startShellProgram();
+    QObject::disconnect(finishedConnection);
+    if (!terminal || finishedDuringStart || terminal->getShellPID() <= 0) {
+        if (error) {
+            *error = QStringLiteral("Could not start shell '%1' in '%2'.")
+                .arg(profile.shellProgram, directory);
+        }
+        delete terminal.data();
+        return nullptr;
+    }
+    return terminal.data();
 }
 
 bool TerminalWidgetFactory::applyRuntimeProfile(QTermWidget *terminal,

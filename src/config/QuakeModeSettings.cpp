@@ -119,6 +119,8 @@ QuakeModeSettings QuakeModeSettings::load(QSettings &settings)
         QStringLiteral("alignment"), static_cast<int>(value.alignment)).toInt());
     value.monitorName = settings.value(QStringLiteral("monitorName"), value.monitorName).toString();
     value.followMouse = settings.value(QStringLiteral("followMouse"), value.followMouse).toBool();
+    value.hideOnFocusLoss = settings.value(QStringLiteral("hideOnFocusLoss"),
+                                          value.hideOnFocusLoss).toBool();
     value.animationDurationMs = settings.value(
         QStringLiteral("animationDurationMs"), value.animationDurationMs).toInt();
     value.geometryStep = settings.value(
@@ -149,6 +151,7 @@ bool QuakeModeSettings::save(QSettings &settings, const QuakeModeSettings &value
     settings.setValue(QStringLiteral("alignment"), static_cast<int>(value.alignment));
     settings.setValue(QStringLiteral("monitorName"), value.monitorName);
     settings.setValue(QStringLiteral("followMouse"), value.followMouse);
+    settings.setValue(QStringLiteral("hideOnFocusLoss"), value.hideOnFocusLoss);
     settings.setValue(QStringLiteral("animationDurationMs"), value.animationDurationMs);
     settings.setValue(QStringLiteral("geometryStep"), value.geometryStep);
     settings.setValue(QStringLiteral("geometryStepUnit"), static_cast<int>(value.geometryStepUnit));

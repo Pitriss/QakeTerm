@@ -15,6 +15,8 @@
 #include <QDir>
 #include <QEvent>
 #include <QFont>
+#include <QFontDialog>
+#include <QFormLayout>
 #include <QInputDialog>
 #include <QIcon>
 #include <QContextMenuEvent>
@@ -36,6 +38,8 @@
 #include <QPen>
 #include <QPixmap>
 #include <QLineEdit>
+#include <QLabel>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QStringList>
 #include <QTabBar>
@@ -158,6 +162,8 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
     splitter_ = new QSplitter(Qt::Horizontal, this);
     splitter_->setChildrenCollapsible(false);
     sideButtonPanel_ = new TerminalButtonPanel(splitter_);
+    sideButtonPanel_->setMinimumWidth(80);
+    sideButtonPanel_->setMaximumWidth(800);
     tabs_ = new TerminalTabWidget(splitter_);
     tabs_->setDocumentMode(true);
     tabs_->setMovable(true);
@@ -366,6 +372,16 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
                                      .arg(message), 12000);
     });
 
+    quakeFocusLossTimer_ = new QTimer(this);
+    quakeFocusLossTimer_->setSingleShot(true);
+    quakeFocusLossTimer_->setInterval(150);
+    connect(quakeFocusLossTimer_, &QTimer::timeout,
+            this, &MainWindow::checkQuakeFocusLoss);
+    connect(qApp, &QGuiApplication::focusWindowChanged, this,
+            [this] { scheduleQuakeFocusLossCheck(); });
+    connect(qApp, &QGuiApplication::applicationStateChanged, this,
+            [this] { scheduleQuakeFocusLossCheck(); });
+
     applyShortcutSettings();
 
     QString profileError;
@@ -375,7 +391,6 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
     }
     populateProfileSelector();
     restoreUiSettings();
-    setSidePanelWidth(sidePanelWidth_);
     openNewTerminal();
 
     titleRefreshTimer_ = new QTimer(this);
@@ -388,6 +403,9 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
+    if (event && event->type() == QEvent::ActivationChange) {
+        scheduleQuakeFocusLossCheck();
+    }
     if (!event || (event->type() != QEvent::ApplicationPaletteChange
                    && event->type() != QEvent::PaletteChange
                    && event->type() != QEvent::StyleChange
@@ -436,6 +454,8 @@ void MainWindow::changeEvent(QEvent *event)
 void MainWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
+    QTimer::singleShot(0, this, &MainWindow::applySidePanelWidth);
+    QTimer::singleShot(0, this, &MainWindow::scheduleQuakeFocusLossCheck);
     if (quakeSettings_.enabled && !quakeInitialGeometryApplied_) {
         quakeInitialGeometryApplied_ = true;
         quakeTargetVisible_ = true;
@@ -491,6 +511,10 @@ void MainWindow::openNewTerminal()
     }
 
     page->setTerminal(terminal);
+    connect(page, &TerminalPage::terminalContextMenuRequested, this,
+            [this, page](const QPoint &position) {
+        showTerminalContextMenu(page, position);
+    });
     terminal->setConfirmMultilinePaste(confirmMultilinePaste_);
     applyTerminalPadding(terminal, terminalPadding_);
     const int index = tabs_->addTab(page, profile.name);
@@ -504,15 +528,7 @@ void MainWindow::openNewTerminal()
     tabs_->setCurrentIndex(index);
     sideButtonPanel_->refresh();
 
-    connect(terminal, &QTermWidget::titleChanged, this, [this, terminal, page] {
-        updateTerminalTitle(terminal, page);
-    });
-    connect(terminal, &QTermWidget::finished, this, [this, page] {
-        const int tabIndex = tabs_->indexOf(page);
-        if (tabIndex >= 0) {
-            closeTerminal(tabIndex);
-        }
-    });
+    connectTerminalSession(page, terminal);
 
     QStringList setupWarnings;
     const QString themeError = terminal->property("qaketermThemeError").toString();
@@ -528,6 +544,31 @@ void MainWindow::openNewTerminal()
     }
     terminal->startShellProgram();
     updateTerminalTitle(terminal, page);
+}
+
+void MainWindow::connectTerminalSession(TerminalPage *page, QTermWidget *terminal)
+{
+    const QPointer<TerminalPage> guardedPage(page);
+    const QPointer<QTermWidget> guardedTerminal(terminal);
+    connect(terminal, &QTermWidget::titleChanged, this,
+            [this, guardedPage, guardedTerminal] {
+        if (guardedPage && guardedTerminal
+            && guardedPage->terminal() == guardedTerminal.data()) {
+            updateTerminalTitle(guardedTerminal.data(), guardedPage.data());
+        }
+    });
+    connect(terminal, &QTermWidget::finished, this,
+            [this, guardedPage, guardedTerminal] {
+        // A replaced session must never close or rename the new session's tab.
+        if (!guardedPage || !guardedTerminal
+            || guardedPage->terminal() != guardedTerminal.data()) {
+            return;
+        }
+        const int index = tabs_->indexOf(guardedPage.data());
+        if (index >= 0) {
+            closeTerminal(index);
+        }
+    });
 }
 
 void MainWindow::closeTerminal(int index)
@@ -553,13 +594,13 @@ void MainWindow::closeTerminal(int index)
 
 void MainWindow::manageProfiles()
 {
-    ProfileDialog dialog(profiles_, this);
-    if (dialog.exec() != QDialog::Accepted) {
-        return;
-    }
+    openSettingsTab();
+    settingsPage_->showSection(SettingsPage::Section::Profiles);
+}
 
+void MainWindow::saveProfiles(const QList<TerminalProfile> &updatedProfiles)
+{
     const QString previousId = profileSelector_->currentData().toString();
-    const QList<TerminalProfile> updatedProfiles = dialog.profiles();
     QString error;
     if (!profileStore_.save(updatedProfiles, &error)) {
         QMessageBox::warning(this, tr("Cannot save profiles"), error);
@@ -572,6 +613,10 @@ void MainWindow::manageProfiles()
     if (previousIndex >= 0) {
         profileSelector_->setCurrentIndex(previousIndex);
     }
+    if (settingsPage_) {
+        settingsPage_->markProfilesSaved(profiles_);
+    }
+    statusBar()->showMessage(tr("Terminal profiles saved."), 3000);
 }
 
 void MainWindow::openSettingsTab()
@@ -589,7 +634,8 @@ void MainWindow::openSettingsTab()
     settingsPage_ = new SettingsPage(static_cast<int>(tabs_->tabPosition()),
                                      sideHorizontalButtons_, closeMode,
                                      confirmMultilinePaste_, terminalPadding_, tabs_,
-                                     quakeSettings_, monitorNames);
+                                     quakeSettings_, monitorNames, profiles_,
+                                     shortcutSequences_, globalTabTitleSettings_);
     settingsPage_->setSidePanelWidth(sidePanelWidth_);
     settingsPage_->setProperty("qaketermSpecialPage", true);
 
@@ -598,12 +644,12 @@ void MainWindow::openSettingsTab()
     tabs_->setTabToolTip(index, tr("QakeTerm application settings"));
     tabs_->nativeTabBar()->setTabData(index, QStringLiteral("qaketerm.settings"));
 
-    connect(settingsPage_, &SettingsPage::manageProfilesRequested,
-            this, &MainWindow::manageProfiles);
-    connect(settingsPage_, &SettingsPage::editKeyboardShortcutsRequested,
-            this, &MainWindow::editKeyboardShortcuts);
-    connect(settingsPage_, &SettingsPage::editTabTitleSettingsRequested,
-            this, &MainWindow::editTabTitleSettings);
+    connect(settingsPage_, &SettingsPage::profilesApplyRequested,
+            this, &MainWindow::saveProfiles);
+    connect(settingsPage_, &SettingsPage::shortcutsApplyRequested,
+            this, &MainWindow::saveShortcuts);
+    connect(settingsPage_, &SettingsPage::tabTitleSettingsChanged,
+            this, &MainWindow::saveTabTitleSettings);
     connect(settingsPage_, &SettingsPage::terminalPaddingChanged, this, [this](int padding) {
         setTerminalPadding(padding);
         QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
@@ -662,24 +708,17 @@ void MainWindow::setTabCloseButtonMode(int modeValue)
 
 void MainWindow::editTabTitleSettings()
 {
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Tab title settings"));
-    auto *layout = new QVBoxLayout(&dialog);
-    auto *editor = new TabTitleSettingsWidget(&dialog);
-    editor->setSettings(globalTabTitleSettings_);
-    layout->addWidget(editor);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
-                                         &dialog);
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    if (dialog.exec() != QDialog::Accepted) {
-        return;
-    }
+    openSettingsTab();
+    settingsPage_->showSection(SettingsPage::Section::Appearance);
+}
 
-    const TabTitleSettings updated = editor->settings();
+void MainWindow::saveTabTitleSettings(const TabTitleSettings &updated)
+{
     QString error;
     if (!ProfileStore::saveGlobalTabTitleSettings(updated, {}, &error)) {
+        if (settingsPage_) {
+            settingsPage_->setTabTitleSettings(globalTabTitleSettings_);
+        }
         QMessageBox::warning(this, tr("Tab title settings"), error);
         return;
     }
@@ -703,17 +742,8 @@ void MainWindow::setTerminalPadding(int padding)
 
 void MainWindow::editTerminalPadding()
 {
-    bool accepted = false;
-    const int padding = QInputDialog::getInt(this, tr("Terminal padding"),
-        tr("Padding on all sides (px):"), terminalPadding_, 0, 30, 1, &accepted);
-    if (!accepted) {
-        return;
-    }
-    setTerminalPadding(padding);
-    QDir().mkpath(ProfileStore::defaultConfigDirectory());
-    QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
-    settings.setValue(QStringLiteral("ui/terminalPadding"), terminalPadding_);
-    settings.sync();
+    openSettingsTab();
+    settingsPage_->showSection(SettingsPage::Section::Appearance);
 }
 
 void MainWindow::restoreUiSettings()
@@ -735,9 +765,10 @@ void MainWindow::restoreUiSettings()
     sideHorizontalButtons_ = settings.value(
         QStringLiteral("ui/sideTabTextHorizontal"),
         settings.value(QStringLiteral("ui/leftTabTextHorizontal"), false)).toBool();
-    sidePanelWidth_ = qMax(1, settings.value(
-        QStringLiteral("ui/sidePanelWidth"),
-        settings.value(QStringLiteral("ui/leftPanelWidth"), 210)).toInt());
+    bool widthOk = false;
+    const int storedWidth = settings.value(QStringLiteral("ui/sidePanelWidth"),
+        settings.value(QStringLiteral("ui/leftPanelWidth"), 210)).toInt(&widthOk);
+    sidePanelWidth_ = qBound(80, widthOk ? storedWidth : 210, 800);
 
     using CloseMode = TerminalTabWidget::CloseButtonMode;
     bool modeOk = false;
@@ -831,20 +862,8 @@ void MainWindow::applyTabPresentation()
         sideButtonPanel_->show();
         sideButtonPanel_->setCloseButtonMode(tabs_->closeButtonMode());
         sideButtonPanel_->refresh();
-        QTimer::singleShot(0, this, [this] {
-            if (!sideButtonPanel_->isVisible()) {
-                return;
-            }
-            const int panelIndex = splitter_->indexOf(sideButtonPanel_);
-            const int tabsIndex = splitter_->indexOf(tabs_);
-            QList<int> sizes = splitter_->sizes();
-            if (panelIndex < 0 || tabsIndex < 0 || sizes.size() != splitter_->count()) {
-                return;
-            }
-            sizes[panelIndex] = sidePanelWidth_;
-            sizes[tabsIndex] = qMax(1, splitter_->width() - sidePanelWidth_);
-            splitter_->setSizes(sizes);
-        });
+        applySidePanelWidth();
+        QTimer::singleShot(0, this, &MainWindow::applySidePanelWidth);
     } else {
         sideButtonPanel_->hide();
         tabs_->nativeTabBar()->show();
@@ -854,32 +873,236 @@ void MainWindow::applyTabPresentation()
 void MainWindow::saveSidePanelWidth(int width)
 {
     sidePanelWidth_ = qBound(80, width, 800);
-    if (settingsPage_) {
-        settingsPage_->setSidePanelWidth(sidePanelWidth_);
-    }
     QDir().mkpath(ProfileStore::defaultConfigDirectory());
     QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
     settings.setValue(QStringLiteral("ui/sidePanelWidth"), sidePanelWidth_);
     settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        statusBar()->showMessage(tr("Could not save side panel width."), 10000);
+    }
+    if (settingsPage_) {
+        settingsPage_->setSidePanelWidth(sidePanelWidth_);
+    }
 }
 
 void MainWindow::setSidePanelWidth(int width)
 {
-    sideButtonPanel_->setMinimumWidth(80);
-    sideButtonPanel_->setMaximumWidth(800);
     saveSidePanelWidth(width);
-    if (!sideButtonPanel_->isVisible()) {
+    applySidePanelWidth();
+}
+
+void MainWindow::applySidePanelWidth()
+{
+    // isVisible() is false when Quake mode hides the entire main window.
+    // isHidden() instead identifies the inactive side-panel presentation.
+    if (sideButtonPanel_->isHidden()) {
         return;
     }
     const int panelIndex = splitter_->indexOf(sideButtonPanel_);
     const int tabsIndex = splitter_->indexOf(tabs_);
-    QList<int> sizes = splitter_->sizes();
-    if (panelIndex < 0 || tabsIndex < 0 || sizes.size() != splitter_->count()) {
+    if (panelIndex < 0 || tabsIndex < 0 || splitter_->count() != 2) {
         return;
     }
-    sizes[panelIndex] = sidePanelWidth_;
-    sizes[tabsIndex] = qMax(1, splitter_->width() - sidePanelWidth_);
+    const int available = splitter_->contentsRect().width() - splitter_->handleWidth();
+    if (available <= 0) {
+        return;
+    }
+    QList<int> sizes = splitter_->sizes();
+    if (sizes.size() != splitter_->count()) {
+        return;
+    }
+    sizes[panelIndex] = qMin(sidePanelWidth_, qMax(1, available - 1));
+    sizes[tabsIndex] = qMax(1, available - sizes[panelIndex]);
+    // Applying a saved width must not overwrite it with a temporary size
+    // constrained by the current window or screen geometry.
+    const QSignalBlocker blocker(splitter_);
     splitter_->setSizes(sizes);
+}
+
+void MainWindow::showTerminalContextMenu(TerminalPage *page, const QPoint &globalPosition)
+{
+    if (!page || tabs_->indexOf(page) < 0 || !page->terminal()) {
+        return;
+    }
+    const QPointer<TerminalPage> guardedPage(page);
+    const QPointer<QTermWidget> terminal(page->terminal());
+    QMenu menu(this);
+    QMenu *profileMenu = menu.addMenu(tr("Profile"));
+    QActionGroup profileActions(&menu);
+    profileActions.setExclusive(true);
+    const QString currentProfileId = terminalProfiles_.value(page).id;
+    for (const TerminalProfile &profile : profiles_) {
+        QAction *action = profileMenu->addAction(profile.name);
+        action->setCheckable(true);
+        action->setData(profile.id);
+        profileActions.addAction(action);
+        action->setChecked(profile.id == currentProfileId);
+    }
+    QMenu *fullProfileMenu = menu.addMenu(tr("Full profile"));
+    fullProfileMenu->setObjectName(QStringLiteral("terminalFullProfileMenu"));
+    fullProfileMenu->setToolTipsVisible(true);
+    for (const TerminalProfile &profile : profiles_) {
+        QAction *action = fullProfileMenu->addAction(profile.name);
+        action->setData(profile.id);
+        action->setToolTip(tr("Restart this terminal using all settings of this profile."));
+    }
+    QAction *fontAction = menu.addAction(tr("Change font..."));
+    QAction *scrollbackAction = menu.addAction(tr("Scrollback settings..."));
+    menu.addSeparator();
+    QAction *copyAction = menu.addAction(tr("Copy"));
+    copyAction->setEnabled(!terminal->selectedText().isEmpty());
+    QAction *pasteAction = menu.addAction(tr("Paste"));
+
+    QAction *selected = menu.exec(globalPosition);
+    // A shell may exit or a tab may be removed while a popup is open.
+    if (!selected || !guardedPage || !terminal || tabs_->indexOf(guardedPage.data()) < 0) {
+        return;
+    }
+    if (profileActions.actions().contains(selected)) {
+        applyProfileToTab(tabs_->indexOf(guardedPage.data()), selected->data().toString());
+    } else if (fullProfileMenu->actions().contains(selected)) {
+        applyFullProfileToTab(guardedPage.data(), selected->data().toString());
+    } else if (selected == fontAction) {
+        editTerminalFont(guardedPage.data());
+    } else if (selected == scrollbackAction) {
+        editTerminalScrollback(guardedPage.data());
+    } else if (selected == copyAction) {
+        terminal->copyClipboard();
+    } else if (selected == pasteAction) {
+        terminal->pasteClipboard();
+    }
+}
+
+void MainWindow::applyFullProfileToTab(TerminalPage *page, const QString &profileId)
+{
+    if (!page || tabs_->indexOf(page) < 0 || !page->terminal()) {
+        return;
+    }
+    const auto it = std::find_if(profiles_.cbegin(), profiles_.cend(),
+        [&profileId](const TerminalProfile &profile) { return profile.id == profileId; });
+    if (it == profiles_.cend()) {
+        return;
+    }
+    const TerminalProfile profile = *it;
+    const QPointer<TerminalPage> guardedPage(page);
+    const QPointer<QTermWidget> oldTerminal(page->terminal());
+    const QString directory = profile.workingDirectory.isEmpty()
+        ? QDir::homePath() : profile.workingDirectory;
+    QMessageBox confirmation(QMessageBox::Warning, tr("Apply full profile"),
+        tr("Restart this terminal with profile '%1'?\n\n"
+           "The current shell and its running foreground jobs may be terminated. "
+           "Current terminal contents and scrollback will be lost.\n\n"
+           "A new shell will start with the profile's shell, arguments, "
+           "working directory, environment, font, colours and scrollback.")
+            .arg(profile.name), QMessageBox::Yes | QMessageBox::No, this);
+    confirmation.setTextFormat(Qt::PlainText);
+    confirmation.setInformativeText(tr("Shell: %1\nWorking directory: %2")
+        .arg(profile.shellProgram, directory));
+    confirmation.setDefaultButton(QMessageBox::No);
+    confirmation.setEscapeButton(QMessageBox::No);
+    if (confirmation.exec() != QMessageBox::Yes || !guardedPage || !oldTerminal
+        || tabs_->indexOf(guardedPage.data()) < 0
+        || guardedPage->terminal() != oldTerminal.data()) {
+        return;
+    }
+
+    // Start the replacement before disposing of the old session. A missing
+    // executable, inaccessible directory or failed PTY launch must not kill it.
+    QString error;
+    QTermWidget *replacement = TerminalWidgetFactory::createStarted(profile, this, &error);
+    if (!replacement) {
+        QMessageBox::warning(this, tr("Cannot apply full profile"), error);
+        return;
+    }
+    if (!guardedPage || !oldTerminal || tabs_->indexOf(guardedPage.data()) < 0
+        || guardedPage->terminal() != oldTerminal.data()) {
+        delete replacement;
+        return;
+    }
+    replacement->setConfirmMultilinePaste(confirmMultilinePaste_);
+    applyTerminalPadding(replacement, terminalPadding_);
+    disconnect(oldTerminal.data(), nullptr, this, nullptr);
+    guardedPage->setTerminal(replacement);
+    terminalProfiles_.insert(guardedPage.data(), profile);
+    fallbackTabTitles_.insert(guardedPage.data(), profile.name);
+    connectTerminalSession(guardedPage.data(), replacement);
+    delete oldTerminal.data();
+    replacement->show();
+    replacement->setFocus(Qt::OtherFocusReason);
+    updateTerminalTitle(replacement, guardedPage.data());
+    sideButtonPanel_->refresh();
+    QStringList messages{tr("Full profile '%1' applied. A new shell is running.").arg(profile.name)};
+    const QString themeError = replacement->property("qaketermThemeError").toString();
+    const QString backgroundError = replacement->property("qaketermBackgroundImageError").toString();
+    if (!themeError.isEmpty()) {
+        messages.append(themeError);
+    }
+    if (!backgroundError.isEmpty()) {
+        messages.append(backgroundError);
+    }
+    statusBar()->showMessage(messages.join(QLatin1Char(' ')), 10000);
+}
+
+void MainWindow::editTerminalFont(TerminalPage *page)
+{
+    const QPointer<TerminalPage> guardedPage(page);
+    const QPointer<QTermWidget> terminal(page ? page->terminal() : nullptr);
+    if (!terminal) {
+        return;
+    }
+    bool accepted = false;
+    const QFont font = QFontDialog::getFont(&accepted, terminal->getTerminalFont(), this,
+                                           tr("Terminal font"));
+    if (accepted && guardedPage && terminal && tabs_->indexOf(guardedPage.data()) >= 0) {
+        terminal->setTerminalFont(font);
+    }
+}
+
+void MainWindow::editTerminalScrollback(TerminalPage *page)
+{
+    const QPointer<TerminalPage> guardedPage(page);
+    const QPointer<QTermWidget> terminal(page ? page->terminal() : nullptr);
+    if (!terminal) {
+        return;
+    }
+    const int current = terminal->historySize();
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Terminal scrollback"));
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *form = new QFormLayout;
+    auto *mode = new QComboBox(&dialog);
+    mode->addItem(tr("Unlimited"), -1);
+    mode->addItem(tr("Limited"), 1);
+    mode->addItem(tr("Disabled"), 0);
+    mode->setCurrentIndex(mode->findData(current > 0 ? 1 : (current < 0 ? -1 : 0)));
+    auto *lines = new QSpinBox(&dialog);
+    lines->setRange(1, 1000000);
+    lines->setSingleStep(1000);
+    lines->setValue(current > 0 ? qMin(current, 1000000) : 10000);
+    lines->setEnabled(current > 0);
+    connect(mode, &QComboBox::currentIndexChanged, &dialog, [mode, lines] {
+        lines->setEnabled(mode->currentData().toInt() == 1);
+    });
+    form->addRow(tr("Scrollback"), mode);
+    form->addRow(tr("Maximum lines"), lines);
+    layout->addLayout(form);
+    auto *note = new QLabel(tr("Applies to this terminal only. Changing the history mode "
+                               "or reducing its size may discard older history."), &dialog);
+    note->setWordWrap(true);
+    layout->addWidget(note);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted || !guardedPage || !terminal
+        || tabs_->indexOf(guardedPage.data()) < 0) {
+        return;
+    }
+    const int selectedMode = mode->currentData().toInt();
+    const int requested = selectedMode == 1 ? lines->value() : selectedMode;
+    if (requested != terminal->historySize()) {
+        terminal->setHistorySize(requested);
+    }
 }
 
 void MainWindow::showTabContextMenu(int index, const QPoint &globalPosition)
@@ -972,21 +1195,23 @@ void MainWindow::applyProfileToTab(int index, const QString &profileId)
 
 void MainWindow::editKeyboardShortcuts()
 {
-    ShortcutSettingsDialog dialog(shortcutSequences_, this);
-    if (dialog.exec() != QDialog::Accepted) {
-        return;
-    }
+    openSettingsTab();
+    settingsPage_->showSection(SettingsPage::Section::KeyboardShortcuts);
+}
 
-    const QHash<QString, QKeySequence> updated = dialog.shortcuts();
+void MainWindow::saveShortcuts(const QHash<QString, QKeySequence> &updated)
+{
     QDir().mkpath(ProfileStore::defaultConfigDirectory());
     QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
     if (!ShortcutSettings::save(settings, updated)) {
-        statusBar()->showMessage(tr("Could not save keyboard shortcuts."), 10000);
+        QMessageBox::warning(this, tr("Keyboard shortcuts"), tr("Could not save keyboard shortcuts."));
         return;
     }
-
     shortcutSequences_ = updated;
     applyShortcutSettings();
+    if (settingsPage_) {
+        settingsPage_->markShortcutsSaved(shortcutSequences_);
+    }
     statusBar()->showMessage(tr("Keyboard shortcuts saved."), 3000);
 }
 
@@ -1160,6 +1385,7 @@ void MainWindow::setQuakeModeSettings(const QuakeModeSettings &settings)
     const bool displaySelectionChanged = settings.monitorName != quakeSettings_.monitorName
         || settings.followMouse != quakeSettings_.followMouse;
     quakeSettings_ = settings;
+    scheduleQuakeFocusLossCheck();
     if (settingsPage_) {
         settingsPage_->setQuakeModeSettings(quakeSettings_);
     }
@@ -1313,12 +1539,17 @@ void MainWindow::showQuakeWindow(bool animate)
     if (!quakeSettings_.enabled) {
         return;
     }
+    if (!isVisible() || !quakeTargetVisible_) {
+        quakeFocusWasOwned_ = false;
+        quakeFocusLossTimer_->stop();
+    }
     QScreen *screen = selectedQuakeScreen();
     if (!screen) {
         show();
         raise();
         activateWindow();
         quakeTargetVisible_ = true;
+        QTimer::singleShot(0, this, &MainWindow::scheduleQuakeFocusLossCheck);
         return;
     }
     const QRect target = quakeTargetGeometry(screen);
@@ -1328,6 +1559,7 @@ void MainWindow::showQuakeWindow(bool animate)
         raise();
         activateWindow();
         quakeTargetVisible_ = true;
+        QTimer::singleShot(0, this, &MainWindow::scheduleQuakeFocusLossCheck);
         statusBar()->showMessage(tr("The Wayland compositor controls placement; "
                                     "Quake mode is shown without a slide animation."), 8000);
         return;
@@ -1348,6 +1580,7 @@ void MainWindow::showQuakeWindow(bool animate)
         raise();
         activateWindow();
         quakeTargetVisible_ = true;
+        QTimer::singleShot(0, this, &MainWindow::scheduleQuakeFocusLossCheck);
         return;
     }
     if (!isVisible()) {
@@ -1359,6 +1592,7 @@ void MainWindow::showQuakeWindow(bool animate)
     raise();
     activateWindow();
     quakeTargetVisible_ = true;
+    QTimer::singleShot(0, this, &MainWindow::scheduleQuakeFocusLossCheck);
     if (animate && quakeSettings_.animationDurationMs > 0) {
         animateQuakeGeometry(target, false);
     } else {
@@ -1376,6 +1610,8 @@ void MainWindow::hideQuakeWindow(bool animate)
                                     "is not registered."), 8000);
         return;
     }
+    quakeFocusLossTimer_->stop();
+    quakeFocusWasOwned_ = false;
     if (!isVisible()) {
         quakeTargetVisible_ = false;
         return;
@@ -1410,6 +1646,44 @@ void MainWindow::hideQuakeWindow(bool animate)
     }
 }
 
+void MainWindow::scheduleQuakeFocusLossCheck()
+{
+    if (!quakeFocusLossTimer_) {
+        return; // ActivationChange can arrive during window construction.
+    }
+    if (!quakeSettings_.enabled || !quakeSettings_.hideOnFocusLoss || !isVisible()) {
+        quakeFocusWasOwned_ = false;
+        quakeFocusLossTimer_->stop();
+        return;
+    }
+    if (isActiveWindow() && QGuiApplication::focusWindow()) {
+        quakeFocusWasOwned_ = true;
+        quakeFocusLossTimer_->stop();
+        return;
+    }
+    if (quakeTargetVisible_ && quakeFocusWasOwned_) {
+        // Defer through transient focus changes caused by popups and dialogs.
+        quakeFocusLossTimer_->start();
+    }
+}
+
+void MainWindow::checkQuakeFocusLoss()
+{
+    if (!quakeSettings_.enabled || !quakeSettings_.hideOnFocusLoss
+        || !isVisible() || !quakeTargetVisible_ || !quakeFocusWasOwned_) {
+        return;
+    }
+    if (isActiveWindow() || QGuiApplication::focusWindow()
+        || QApplication::activeWindow() || QApplication::activePopupWidget()
+        || QApplication::activeModalWidget()) {
+        return; // Menus, font picker, confirmations and other app windows.
+    }
+    if (!globalShortcutManager_ || !globalShortcutManager_->isRegistered()) {
+        return; // Never hide the window without a reliable way to reopen it.
+    }
+    hideQuakeWindow(true);
+}
+
 void MainWindow::animateQuakeGeometry(const QRect &target, bool hideWhenFinished)
 {
     if (quakeAnimation_) {
@@ -1440,6 +1714,10 @@ void MainWindow::animateQuakeGeometry(const QRect &target, bool hideWhenFinished
 
 void MainWindow::toggleQuakeMode()
 {
+    // Do not hide the owner of a modal font picker or scrollback dialog.
+    if (QApplication::activeModalWidget()) {
+        return;
+    }
     if (!quakeSettings_.enabled) {
         statusBar()->showMessage(tr("Enable Quake mode in Settings first."), 5000);
         return;

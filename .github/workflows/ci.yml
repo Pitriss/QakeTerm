@@ -1,82 +1,201 @@
-name: CI
+name: Native Debian 13 and Devuan 6 packages
 
+# Only version tags build release packages. No duplicate build on main pushes.
 on:
   push:
-    branches:
-      - main
-    tags:
-      - 'v*'
-  pull_request:
-  workflow_dispatch:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
 
+concurrency:
+  group: qaketerm-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  debian-13:
-    name: Debian 13 / ${{ matrix.arch }} / build, test and package
-    runs-on: ubuntu-latest
+  package:
+    name: ${{ matrix.distro }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: amd64
-            platform: linux/amd64
-          - arch: arm64
-            platform: linux/arm64
-
+          - {distro: debian13, arch: amd64, runner: ubuntu-24.04}
+          - {distro: debian13, arch: arm64, runner: ubuntu-24.04-arm}
+          - {distro: devuan6, arch: amd64, runner: ubuntu-24.04}
+          - {distro: devuan6, arch: arm64, runner: ubuntu-24.04-arm}
+    env:
+      DISTRO: ${{ matrix.distro }}
+      ARCH: ${{ matrix.arch }}
+      TAG: ${{ github.ref_name }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Enable ARM emulation
-        uses: docker/setup-qemu-action@v3
+      - uses: actions/checkout@v4
         with:
-          platforms: arm64
-
-      - name: Prepare package output directory
-        run: mkdir -p "$RUNNER_TEMP/qaketerm-debs"
-
-      - name: Build, test and create Debian package
+          persist-credentials: false
+      - name: Pull prepared native build image
+        id: image
         env:
-          EXPECTED_ARCH: ${{ matrix.arch }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          docker run --rm \
-            --platform "${{ matrix.platform }}" \
-            -e EXPECTED_ARCH="$EXPECTED_ARCH" \
-            -v "$GITHUB_WORKSPACE:/workspace" \
+          set -euo pipefail
+          source packaging/ci-common.sh
+          version=$(ci_validate_release_version "$TAG")
+          image=$(ci_image_ref "$DISTRO" "$ARCH")
+          base=$(ci_base_image "$DISTRO")
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if ! docker pull "$image"; then
+            echo "::error::Cannot pull $image. Run Prepare reusable build images on main before tagging."
+            exit 1
+          fi
+          test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$ARCH"
+          image_id=$(docker image inspect --format '{{.Id}}' "$image")
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          mkdir -p "$RUNNER_TEMP/qaketerm-ccache" "$RUNNER_TEMP/qaketerm-debs" "$RUNNER_TEMP/qaketerm-src"
+          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/qaketerm-src"
+          echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "cache_name=qaketerm-ccache-$DISTRO-$ARCH-${image_id#sha256:}" >> "$GITHUB_OUTPUT"
+      - name: Find compiler cache from a previous release tag
+        id: cache_lookup
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_NAME: ${{ steps.image.outputs.cache_name }}
+        run: |
+          set -euo pipefail
+          run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
+            -f name="$CACHE_NAME" -F per_page=100 | \
+            jq -r --argjson current "$GITHUB_RUN_ID" --argjson repo "$GITHUB_REPOSITORY_ID" \
+              '[.artifacts[] | select(.expired == false and .workflow_run.id != $current and .workflow_run.head_repository_id == $repo and ((.workflow_run.head_branch // "") | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          if [[ "$run" =~ ^[0-9]+$ ]]; then
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e '.event == "push" and .path == ".github/workflows/ci.yml"' >/dev/null; then
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - name: Restore compiler cache
+        if: steps.cache_lookup.outputs.run != ''
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.image.outputs.cache_name }}
+          path: ${{ runner.temp }}/qaketerm-ccache
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.cache_lookup.outputs.run }}
+      - name: Native build, CTest and Debian packaging
+        id: build
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.image_id }}
+        run: |
+          set -euo pipefail
+          docker run --rm --shm-size=1g \
+            -v "$RUNNER_TEMP/qaketerm-src:/src:ro" \
             -v "$RUNNER_TEMP/qaketerm-debs:/out" \
-            -w /workspace \
-            debian:trixie sh -ec '
-              apt-get update
-              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-                build-essential cmake debhelper-compat fakeroot qt6-base-dev libx11-dev libqtermwidget-dev
-              DEB_BUILD_OPTIONS=parallel=2 dpkg-buildpackage -b -us -uc
-              packages=$(find / -maxdepth 1 -type f -name "qaketerm_*_*.deb" -print)
-              test -n "$packages"
-              for package in $packages; do
-                package_arch=$(dpkg-deb -f "$package" Architecture)
-                test "$package_arch" = "$EXPECTED_ARCH"
-                dpkg-deb --info "$package"
-                apt-get install -y --no-install-recommends "$package"
-                test -x /usr/bin/qaketerm
-                test -f /usr/share/applications/io.github.pitriss.qaketerm.desktop
-                installed_arch=$(dpkg-query -W -f="\${Architecture}" qaketerm)
-                test "$installed_arch" = "$EXPECTED_ARCH"
-                ldd_output=$(ldd /usr/bin/qaketerm)
-                case "$ldd_output" in
-                  *"not found"*) echo "$ldd_output" >&2; exit 1 ;;
-                esac
-                cp "$package" /out/
-              done
-              test -n "$(find /out -maxdepth 1 -type f -name "qaketerm_*_*.deb" -print -quit)"
-            '
-
-      - name: Upload Debian package
+            -v "$RUNNER_TEMP/qaketerm-ccache:/ccache" \
+            -e SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)" \
+            "$IMAGE_ID" bash /src/packaging/ci-build-package.sh "$DISTRO" "$ARCH" "$TAG"
+      - name: Verify installed package in a clean matching system
+        env:
+          BASE_IMAGE: ${{ steps.image.outputs.base }}
+          SOURCE_VERSION: ${{ steps.image.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker run --rm --pull always --shm-size=1g \
+            -v "$RUNNER_TEMP/qaketerm-debs:/packages:ro" \
+            -v "$RUNNER_TEMP/qaketerm-src/packaging:/ci:ro" \
+            "$BASE_IMAGE" bash /ci/ci-install-test.sh "$DISTRO" "$ARCH" "$SOURCE_VERSION"
+      - name: Upload tested package
         uses: actions/upload-artifact@v4
         with:
-          name: qaketerm-debian13-${{ matrix.arch }}
-          path: ${{ runner.temp }}/qaketerm-debs/*.deb
+          name: qaketerm-${{ matrix.distro }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/qaketerm-debs/*
           if-no-files-found: error
           retention-days: 30
+          overwrite: true
+      - name: Make successful compiler cache readable
+        id: cache_permissions
+        if: always() && !cancelled() && steps.build.outcome == 'success'
+        continue-on-error: true
+        run: sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/qaketerm-ccache"
+      - name: Save compiler cache for the next release tag
+        if: always() && !cancelled() && steps.cache_permissions.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.image.outputs.cache_name }}
+          path: ${{ runner.temp }}/qaketerm-ccache
+          compression-level: 0
+          retention-days: 30
+          overwrite: true
+          if-no-files-found: ignore
+
+  release:
+    name: Publish four tested packages
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download debian13 / amd64
+        uses: actions/download-artifact@v4
+        with:
+          name: qaketerm-debian13-amd64
+          path: dist/qaketerm-debian13-amd64
+      - name: Download debian13 / arm64
+        uses: actions/download-artifact@v4
+        with:
+          name: qaketerm-debian13-arm64
+          path: dist/qaketerm-debian13-arm64
+      - name: Download devuan6 / amd64
+        uses: actions/download-artifact@v4
+        with:
+          name: qaketerm-devuan6-amd64
+          path: dist/qaketerm-devuan6-amd64
+      - name: Download devuan6 / arm64
+        uses: actions/download-artifact@v4
+        with:
+          name: qaketerm-devuan6-arm64
+          path: dist/qaketerm-devuan6-arm64
+      - name: Verify release assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          source packaging/ci-common.sh
+          source_version=$(ci_validate_release_version "$TAG")
+          assets=()
+          for distro in debian13 devuan6; do
+            version=$(ci_package_version "$distro" "$source_version")
+            for arch in amd64 arm64; do
+              dir="dist/qaketerm-$distro-$arch"
+              package="qaketerm_${version}_${arch}.deb"
+              checksum="SHA256SUMS-$distro-$arch"
+              (cd "$dir" && sha256sum --check "$checksum")
+              test "$(dpkg-deb -f "$dir/$package" Package)" = qaketerm
+              test "$(dpkg-deb -f "$dir/$package" Version)" = "$version"
+              test "$(dpkg-deb -f "$dir/$package" Architecture)" = "$arch"
+              assets+=("$dir/$package" "$dir/$checksum")
+            done
+          done
+          [[ ${#assets[@]} == 8 ]]
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" --verify-tag \
+              --title "QakeTerm $TAG (Debian 13 / Devuan 6)" \
+              --notes 'Standalone Qt6 terminal manager. Native amd64 and arm64 packages for Debian 13 and Devuan 6. All four passed the build, automated tests and clean-system installation / X11 window smoke test. Install the matching .deb with apt; checksum files are supplied for each build.'
+          fi

@@ -17,9 +17,25 @@ Each profile contains:
 | Font family / size | Terminal font settings |
 | Scrollback | `-1` keeps unlimited history, `0` disables history, and a positive value sets the maximum number of lines |
 
-The profile selector in the toolbar controls the profile used by the next new tab. A tab context menu also provides **Change profile** for that individual tab. The selected profile immediately updates its color scheme, background image, font and scrollback without recreating the QTermWidget or restarting its shell. The tab title and profile-based tooltip fields follow the newly selected profile.
+The profile selector in the toolbar controls the profile used by the next new tab. A tab context menu provides **Change profile**, and right-clicking inside the terminal provides **Profile**, for that individual tab. The selected profile immediately updates its color scheme, background image, font and scrollback without recreating the QTermWidget or restarting its shell. The tab title and profile-based tooltip fields follow the newly selected profile.
 
 Shell executable, shell arguments, initial working directory and environment are launch-time settings. Changing profile on an existing tab does not alter those values or restart the running process; they take effect when a new terminal is created. The toolbar selector remains independent and continues to choose the profile for the next new tab.
+
+The terminal context menu also contains **Full profile**, with the same list of
+profiles. Unlike Profile, Full profile asks for confirmation before replacing the
+current session in the same tab. It starts a fresh shell with the selected
+profile's executable, arguments, initial directory, environment and runtime
+settings. The existing session remains until the replacement shell has started;
+a failed launch leaves the original terminal intact. A successful replacement
+terminates the old session and discards its terminal contents and scrollback.
+The ordinary Profile action remains non-restarting.
+
+The terminal context menu also provides **Change font** (the complete Qt font
+picker), **Scrollback settings** (unlimited, limited, or disabled), Copy and
+Paste. Font and scrollback changes affect only that running terminal; they do not
+modify the saved profile or restart the shell. Changing to another profile
+reapplies that profile's runtime settings. Reducing or changing the history mode
+can discard old history.
 
 Profiles do not store or replay an arbitrary previous command. If a future startup-command feature is added, it must be explicit, separately configurable and must not be used for crash recovery.
 
@@ -128,7 +144,7 @@ used as a fallback.
 
 ## Tab appearance
 
-Global tab-title settings are available from **Settings -> Appearance -> Tab title settings** and
+Global tab-title settings are available from **Settings -> Appearance** and
 are stored in `ui.ini`. They select the button/tab label source, path format and
 which fields appear in the tooltip. Supported label sources are:
 

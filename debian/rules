@@ -6,4 +6,4 @@ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 	dh $@ --buildsystem=cmake
 
 override_dh_auto_configure:
-	dh_auto_configure -- -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+	dh_auto_configure -- -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo $(if $(CMAKE_CXX_COMPILER_LAUNCHER),-DCMAKE_CXX_COMPILER_LAUNCHER=$(CMAKE_CXX_COMPILER_LAUNCHER))

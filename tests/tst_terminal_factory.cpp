@@ -9,12 +9,60 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <qtermwidget.h>
+#include <memory>
 
 class TerminalFactoryTests final : public QObject
 {
     Q_OBJECT
 
 private slots:
+    void startsFullProfileWithShellArgumentsDirectoryAndEnvironment()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString marker = temporary.filePath(QStringLiteral("started.txt"));
+        TerminalProfile profile = TerminalProfile::defaultProfile();
+        profile.shellProgram = QStringLiteral("/bin/sh");
+        profile.workingDirectory = temporary.path();
+        profile.environment = {QStringLiteral("QAKETERM_FULL_PROFILE=verified")};
+        profile.arguments = {QStringLiteral("-c"),
+            QStringLiteral("printf '%s\\n%s\\n' \"$PWD\" \"$QAKETERM_FULL_PROFILE\" > \"$1\"; read -r line"),
+            QStringLiteral("qaketerm-test"), marker};
+        profile.colorScheme = QStringLiteral("Linux");
+        profile.fontPointSize = 14;
+        profile.historyLines = 456;
+        QString error;
+        std::unique_ptr<QTermWidget> terminal(
+            TerminalWidgetFactory::createStarted(profile, nullptr, &error));
+        QVERIFY2(terminal != nullptr, qPrintable(error));
+        QVERIFY(terminal->getShellPID() > 0);
+        QCOMPARE(terminal->historySize(), profile.historyLines);
+        QCOMPARE(terminal->getTerminalFont().pointSize(), profile.fontPointSize);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(marker).size() > 0, 5000);
+        QFile result(marker);
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(result.readAll()), temporary.path() + QStringLiteral("\nverified\n"));
+    }
+
+    void refusesInvalidFullProfileLaunchWithoutFallbackShell()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        TerminalProfile profile = TerminalProfile::defaultProfile();
+        profile.workingDirectory = temporary.path();
+        profile.shellProgram = temporary.filePath(QStringLiteral("missing-shell"));
+        QString error;
+        std::unique_ptr<QTermWidget> terminal(
+            TerminalWidgetFactory::createStarted(profile, nullptr, &error));
+        QVERIFY(!terminal);
+        QVERIFY(!error.isEmpty());
+        profile.shellProgram = QStringLiteral("/bin/sh");
+        profile.workingDirectory = temporary.filePath(QStringLiteral("missing-dir"));
+        terminal.reset(TerminalWidgetFactory::createStarted(profile, nullptr, &error));
+        QVERIFY(!terminal);
+        QVERIFY(!error.isEmpty());
+    }
+
     void appliesProfileBackgroundImage()
     {
         QTemporaryDir temporary;

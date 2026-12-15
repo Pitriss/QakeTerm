@@ -61,6 +61,13 @@ TabTitleSettingsWidget::TabTitleSettingsWidget(QWidget *parent)
     layout->addStretch(1);
 
     setSettings(TabTitleSettings{});
+    const auto notify = [this] { emit settingsChanged(settings()); };
+    connect(sourceCombo_, &QComboBox::currentIndexChanged, this, notify);
+    connect(pathFormatCombo_, &QComboBox::currentIndexChanged, this, notify);
+    for (QCheckBox *check : {workingDirectoryCheck_, foregroundProcessCheck_, shellCheck_,
+                            profileNameCheck_, hostnameCheck_, terminalTitleCheck_}) {
+        connect(check, &QCheckBox::toggled, this, notify);
+    }
 }
 
 TabTitleSettings TabTitleSettingsWidget::settings() const
@@ -93,6 +100,7 @@ TabTitleSettings TabTitleSettingsWidget::settings() const
 
 void TabTitleSettingsWidget::setSettings(const TabTitleSettings &settings)
 {
+    const QSignalBlocker widgetBlocker(this);
     const QSignalBlocker sourceBlocker(sourceCombo_);
     const QSignalBlocker pathBlocker(pathFormatCombo_);
     const int sourceIndex = sourceCombo_->findData(static_cast<int>(settings.source));

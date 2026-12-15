@@ -17,13 +17,15 @@ class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
 
-class ProfileDialog final : public QDialog
+class ProfileEditor final : public QWidget
 {
     Q_OBJECT
 
 public:
-    explicit ProfileDialog(QList<TerminalProfile> profiles, QWidget *parent = nullptr);
+    explicit ProfileEditor(QList<TerminalProfile> profiles, QWidget *parent = nullptr);
     QList<TerminalProfile> profiles() const;
+    void setProfiles(const QList<TerminalProfile> &profiles);
+    bool collectProfiles(QList<TerminalProfile> &profiles, QString *error = nullptr);
 
 private slots:
     void handleProfileSelection(int row);
@@ -32,7 +34,6 @@ private slots:
     void importColorScheme();
     void browseBackgroundImage();
     void clearBackgroundImage();
-    void accept() override;
 
 private:
     bool saveCurrentProfile();
@@ -65,4 +66,18 @@ private:
     QCheckBox *inheritGlobalTabTitleSettingsCheck_ = nullptr;
     TabTitleSettingsWidget *tabTitleSettingsWidget_ = nullptr;
     int currentProfileIndex_ = -1;
+};
+
+// Compatibility wrapper; application settings embed ProfileEditor directly.
+class ProfileDialog final : public QDialog
+{
+    Q_OBJECT
+
+public:
+    explicit ProfileDialog(QList<TerminalProfile> profiles, QWidget *parent = nullptr);
+    QList<TerminalProfile> profiles() const;
+    void accept() override;
+
+private:
+    ProfileEditor *editor_ = nullptr;
 };

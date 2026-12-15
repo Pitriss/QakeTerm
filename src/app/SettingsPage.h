@@ -1,6 +1,8 @@
 #pragma once
 
 #include "../config/QuakeModeSettings.h"
+#include "../config/TerminalProfile.h"
+#include "../config/ShortcutSettings.h"
 
 #include <QWidget>
 #include <QStringList>
@@ -9,6 +11,9 @@ class QCheckBox;
 class QComboBox;
 class QSpinBox;
 class QTabWidget;
+class ProfileEditor;
+class ShortcutSettingsEditor;
+class TabTitleSettingsWidget;
 
 class SettingsPage final : public QWidget
 {
@@ -22,8 +27,16 @@ public:
                           int terminalPadding,
                           QWidget *parent = nullptr,
                           const QuakeModeSettings &quakeSettings = QuakeModeSettings{},
-                          const QStringList &monitorNames = {});
+                          const QStringList &monitorNames = {},
+                          const QList<TerminalProfile> &profiles = {},
+                          const QHash<QString, QKeySequence> &shortcuts = ShortcutSettings::defaults(),
+                          const TabTitleSettings &titleSettings = {});
 
+    enum class Section { Profiles, QuakeMode, KeyboardShortcuts, Appearance, Tabs, General };
+    void showSection(Section section);
+    void markProfilesSaved(const QList<TerminalProfile> &profiles);
+    void markShortcutsSaved(const QHash<QString, QKeySequence> &shortcuts);
+    void setTabTitleSettings(const TabTitleSettings &settings);
     void setSideTabOptionsEnabled(bool enabled);
     void setTerminalPadding(int padding);
     void setSidePanelWidth(int width);
@@ -32,9 +45,9 @@ public:
     QuakeModeSettings quakeModeSettings() const;
 
 signals:
-    void manageProfilesRequested();
-    void editKeyboardShortcutsRequested();
-    void editTabTitleSettingsRequested();
+    void profilesApplyRequested(const QList<TerminalProfile> &profiles);
+    void shortcutsApplyRequested(const QHash<QString, QKeySequence> &shortcuts);
+    void tabTitleSettingsChanged(const TabTitleSettings &settings);
     void terminalPaddingChanged(int padding);
     void tabPositionChanged(int position);
     void sideTabLayoutChanged(bool horizontal);
@@ -45,6 +58,11 @@ signals:
 
 private:
     QTabWidget *sections_ = nullptr;
+    ProfileEditor *profileEditor_ = nullptr;
+    ShortcutSettingsEditor *shortcutEditor_ = nullptr;
+    TabTitleSettingsWidget *tabTitleEditor_ = nullptr;
+    QList<TerminalProfile> savedProfiles_;
+    QHash<QString, QKeySequence> savedShortcuts_;
     QComboBox *tabPositionCombo_ = nullptr;
     QComboBox *sideTabLayoutCombo_ = nullptr;
     QSpinBox *sidePanelWidthSpin_ = nullptr;
@@ -52,6 +70,7 @@ private:
     QCheckBox *confirmMultilinePasteCheck_ = nullptr;
     QCheckBox *quakeEnabledCheck_ = nullptr;
     QCheckBox *quakeFollowMouseCheck_ = nullptr;
+    QCheckBox *quakeHideOnFocusLossCheck_ = nullptr;
     QSpinBox *quakeWidthSpin_ = nullptr;
     QComboBox *quakeWidthUnitCombo_ = nullptr;
     QSpinBox *quakeHeightSpin_ = nullptr;

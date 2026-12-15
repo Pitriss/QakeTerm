@@ -7,17 +7,16 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <QWidget>
 
-ShortcutSettingsDialog::ShortcutSettingsDialog(
+ShortcutSettingsEditor::ShortcutSettingsEditor(
     const QHash<QString, QKeySequence> &sequences, QWidget *parent)
-    : QDialog(parent)
+    : QWidget(parent)
 {
-    setWindowTitle(tr("Keyboard shortcuts"));
-    resize(620, 680);
-
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
     auto *description = new QLabel(
         tr("Window shortcuts work while QakeTerm is active. The Quake mode toggle is "
            "registered globally through X11 or the desktop portal on Wayland."), this);
@@ -72,18 +71,12 @@ ShortcutSettingsDialog::ShortcutSettingsDialog(
     bottomLayout->addStretch(1);
     layout->addLayout(bottomLayout);
     connect(restoreButton, &QPushButton::clicked,
-            this, &ShortcutSettingsDialog::restoreDefaults);
-
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
-                                         Qt::Horizontal, this);
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, this, &ShortcutSettingsDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &ShortcutSettingsDialog::reject);
+            this, &ShortcutSettingsEditor::restoreDefaults);
 
     updateValidation();
 }
 
-QHash<QString, QKeySequence> ShortcutSettingsDialog::shortcuts() const
+QHash<QString, QKeySequence> ShortcutSettingsEditor::shortcuts() const
 {
     QHash<QString, QKeySequence> result;
     for (auto it = editors_.cbegin(); it != editors_.cend(); ++it) {
@@ -92,33 +85,60 @@ QHash<QString, QKeySequence> ShortcutSettingsDialog::shortcuts() const
     return result;
 }
 
-void ShortcutSettingsDialog::accept()
+bool ShortcutSettingsEditor::isValid(QString *error) const
 {
-    QString error;
-    if (!ShortcutSettings::validate(shortcuts(), &error)) {
-        validationLabel_->setText(error);
-        return;
-    }
-    QDialog::accept();
+    return ShortcutSettings::validate(shortcuts(), error);
 }
 
-void ShortcutSettingsDialog::restoreDefaults()
+void ShortcutSettingsEditor::setShortcuts(const QHash<QString, QKeySequence> &sequences)
 {
-    const QHash<QString, QKeySequence> defaults = ShortcutSettings::defaults();
+    const auto defaults = ShortcutSettings::defaults();
     for (auto it = editors_.begin(); it != editors_.end(); ++it) {
-        it.value()->setKeySequence(defaults.value(it.key()));
+        const QSignalBlocker blocker(it.value());
+        it.value()->setKeySequence(sequences.value(it.key(), defaults.value(it.key())));
     }
     updateValidation();
 }
 
-void ShortcutSettingsDialog::updateValidation()
+void ShortcutSettingsEditor::restoreDefaults()
+{
+    setShortcuts(ShortcutSettings::defaults());
+}
+
+void ShortcutSettingsEditor::updateValidation()
 {
     QString error;
     const bool valid = ShortcutSettings::validate(shortcuts(), &error);
     validationLabel_->setText(error);
-    if (auto *buttons = findChild<QDialogButtonBox *>()) {
-        if (QPushButton *okButton = buttons->button(QDialogButtonBox::Ok)) {
-            okButton->setEnabled(valid);
-        }
+    emit validityChanged(valid);
+}
+
+ShortcutSettingsDialog::ShortcutSettingsDialog(
+    const QHash<QString, QKeySequence> &sequences, QWidget *parent)
+    : QDialog(parent)
+{
+    setWindowTitle(tr("Keyboard shortcuts"));
+    resize(620, 680);
+    auto *layout = new QVBoxLayout(this);
+    editor_ = new ShortcutSettingsEditor(sequences, this);
+    layout->addWidget(editor_, 1);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    layout->addWidget(buttons);
+    QPushButton *ok = buttons->button(QDialogButtonBox::Ok);
+    ok->setEnabled(editor_->isValid());
+    connect(editor_, &ShortcutSettingsEditor::validityChanged, ok, &QPushButton::setEnabled);
+    connect(buttons, &QDialogButtonBox::accepted, this, &ShortcutSettingsDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &ShortcutSettingsDialog::reject);
+}
+
+QHash<QString, QKeySequence> ShortcutSettingsDialog::shortcuts() const
+{
+    return editor_->shortcuts();
+}
+
+void ShortcutSettingsDialog::accept()
+{
+    if (editor_->isValid()) {
+        QDialog::accept();
     }
 }

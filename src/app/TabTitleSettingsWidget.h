@@ -9,11 +9,16 @@ class QComboBox;
 
 class TabTitleSettingsWidget final : public QWidget
 {
+    Q_OBJECT
+
 public:
     explicit TabTitleSettingsWidget(QWidget *parent = nullptr);
 
     TabTitleSettings settings() const;
     void setSettings(const TabTitleSettings &settings);
+
+signals:
+    void settingsChanged(const TabTitleSettings &settings);
 
 private:
     QComboBox *sourceCombo_ = nullptr;
