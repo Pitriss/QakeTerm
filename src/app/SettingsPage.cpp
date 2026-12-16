@@ -404,6 +404,29 @@ SettingsPage::SettingsPage(int tabPosition,
     generalLayout->addWidget(sessionPersistenceCheck_);
     connect(sessionPersistenceCheck_, &QCheckBox::toggled,
             this, &SettingsPage::sessionPersistenceChanged);
+    trayEnabledCheck_ = new QCheckBox(tr("Show system tray icon"), generalPage);
+    trayEnabledCheck_->setObjectName(QStringLiteral("trayEnabledCheck"));
+    trayEnabledCheck_->setToolTip(tr("Click the tray icon to show or hide QakeTerm."));
+    closeToTrayCheck_ = new QCheckBox(tr("Close window to tray"), generalPage);
+    closeToTrayCheck_->setObjectName(QStringLiteral("closeToTrayCheck"));
+    closeToTrayCheck_->setToolTip(tr("Hide instead of quitting when closing the window. "
+                                     "Explicit Quit still exits after checking tab locks."));
+    closeToTrayCheck_->setEnabled(false);
+    generalLayout->addWidget(trayEnabledCheck_);
+    generalLayout->addWidget(closeToTrayCheck_);
+    const auto trayChanged = [this](bool) {
+        closeToTrayCheck_->setEnabled(trayEnabledCheck_->isChecked());
+        emit traySettingsChanged(trayEnabledCheck_->isChecked(), closeToTrayCheck_->isChecked());
+    };
+    connect(trayEnabledCheck_, &QCheckBox::toggled, this, trayChanged);
+    connect(closeToTrayCheck_, &QCheckBox::toggled, this, trayChanged);
+    autostartCheck_ = new QCheckBox(tr("Start QakeTerm at login"), generalPage);
+    autostartCheck_->setObjectName(QStringLiteral("autostartCheck"));
+    autostartCheck_->setToolTip(tr("Create or remove this user's XDG autostart entry. "
+                                   "Startup follows the saved Quake mode and tray settings."));
+    generalLayout->addWidget(autostartCheck_);
+    connect(autostartCheck_, &QCheckBox::toggled,
+            this, &SettingsPage::autostartChanged);
     generalLayout->addStretch(1);
     connect(confirmMultilinePasteCheck_, &QCheckBox::toggled,
             this, &SettingsPage::confirmMultilinePasteChanged);
@@ -464,6 +487,21 @@ void SettingsPage::setSessionPersistenceEnabled(bool enabled)
 {
     const QSignalBlocker blocker(sessionPersistenceCheck_);
     sessionPersistenceCheck_->setChecked(enabled);
+}
+
+void SettingsPage::setTraySettings(bool enabled, bool closeToTray)
+{
+    const QSignalBlocker enabledBlocker(trayEnabledCheck_);
+    const QSignalBlocker closeBlocker(closeToTrayCheck_);
+    trayEnabledCheck_->setChecked(enabled);
+    closeToTrayCheck_->setChecked(closeToTray);
+    closeToTrayCheck_->setEnabled(enabled);
+}
+
+void SettingsPage::setAutostartEnabled(bool enabled)
+{
+    const QSignalBlocker blocker(autostartCheck_);
+    autostartCheck_->setChecked(enabled);
 }
 
 void SettingsPage::setResourceOverlayPosition(int position)

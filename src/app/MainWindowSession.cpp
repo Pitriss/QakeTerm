@@ -3,6 +3,7 @@
 #include "SettingsPage.h"
 #include "../terminal/TerminalWidgetFactory.h"
 
+#include <QApplication>
 #include <QCloseEvent>
 #include <QDir>
 #include <QFileInfo>
@@ -65,6 +66,7 @@ MainWindow::~MainWindow()
     // Flush when application shutdown bypassed the ordinary window close path.
     saveSession();
     closingSession_ = true;
+    destroyTrayIcon();
     if (titleRefreshTimer_) {
         titleRefreshTimer_->stop();
     }
@@ -80,7 +82,11 @@ MainWindow::~MainWindow()
 
 void MainWindow::openNewTerminal()
 {
-    const TerminalProfile profile = selectedProfile();
+    openNewTerminalForProfile(selectedProfile());
+}
+
+void MainWindow::openNewTerminalForProfile(TerminalProfile profile)
+{
     SavedTerminalTab record;
     record.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     record.launchProfileId = profile.id;
@@ -353,10 +359,28 @@ void MainWindow::setSessionPersistenceEnabled(bool enabled)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (closingSession_) {
+        QMainWindow::closeEvent(event);
+        return;
+    }
+    bool savingDesktopSession = false;
+#ifndef QT_NO_SESSIONMANAGER
+    savingDesktopSession = qApp->isSavingSession();
+#endif
+    // Hiding does not terminate any tab, so it remains allowed with locks.
+    // If there is no usable tray, retain the ordinary close/quit behavior.
+    if (!explicitQuit_ && !savingDesktopSession && closeToTray_ && trayAvailable()) {
+        event->ignore();
+        hideWindowFromTray(false);
+        return;
+    }
     for (int index = 0; index < tabs_->count(); ++index) {
         auto *page = qobject_cast<TerminalPage *>(tabs_->widget(index));
         if (page && page->closeLocked()) {
             event->ignore();
+            if (!windowShownForTray()) {
+                showWindowFromTray(false);
+            }
             tabs_->setCurrentWidget(page);
             statusBar()->showMessage(tr("Unlock all locked tabs before quitting QakeTerm."), 8000);
             return;
@@ -364,9 +388,11 @@ void MainWindow::closeEvent(QCloseEvent *event)
     }
     saveSession();
     closingSession_ = true;
+    syncTrayRecovery();
     QMainWindow::closeEvent(event);
     if (!event->isAccepted()) {
         closingSession_ = false;
+        syncTrayRecovery();
     }
 }
 

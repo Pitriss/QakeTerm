@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(QakeTerm
-    VERSION 0.2.0
+    VERSION 0.3.0
     DESCRIPTION "Standalone Qt 6 terminal manager"
     LANGUAGES CXX
 )

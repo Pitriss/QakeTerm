@@ -35,6 +35,7 @@ class QTimer;
 class QToolBar;
 class QPropertyAnimation;
 class QScreen;
+class QSystemTrayIcon;
 class QShowEvent;
 
 class MainWindow final : public QMainWindow
@@ -93,6 +94,7 @@ private:
     void editTerminalScrollback(TerminalPage *page);
     void connectTerminalSession(TerminalPage *page, QTermWidget *terminal);
     void prepareTerminalWidget(QTermWidget *terminal);
+    void openNewTerminalForProfile(TerminalProfile profile);
     TerminalPage *addSessionTab(const SavedTerminalTab &record);
     bool startSavedTerminal(TerminalPage *page, SavedTerminalTab record);
     void restoreSession();
@@ -100,6 +102,21 @@ private:
     void toggleResourceOverlay();
     void syncResourceMonitoring(bool forceInactive = false);
     void setResourceOverlayPosition(int position);
+    void setTraySettings(bool enabled, bool closeToTray);
+    void setAutostartEnabled(bool enabled);
+    void updateTrayIcon();
+    void rebuildTrayProfilesMenu();
+    void setTrayMenuOpen(bool profilesMenu, bool open);
+    void destroyTrayIcon();
+    void syncTrayRecovery();
+    bool trayAvailable() const;
+    bool hasGlobalQuakeToggle() const;
+    bool canHideQuakeWindow() const;
+    bool windowShownForTray() const;
+    void toggleTrayWindow();
+    void showWindowFromTray(bool animate);
+    bool hideWindowFromTray(bool animate);
+    void requestQuit();
     void saveSession();
     void sampleSessionTab(TerminalPage *page);
     void updateSessionTabDisplay(TerminalPage *page);
@@ -138,6 +155,16 @@ private:
     QAction *resourceOverlayAction_ = nullptr;
     int resourceOverlayPosition_ = 0;
     bool closingSession_ = false;
+    bool trayEnabled_ = false;
+    bool closeToTray_ = false;
+    bool autostartEnabled_ = false;
+    bool explicitQuit_ = false;
+    QSystemTrayIcon *trayIcon_ = nullptr;
+    QMenu *trayMenu_ = nullptr;
+    QMenu *trayProfilesMenu_ = nullptr;
+    bool trayMenuOpen_ = false;
+    bool trayProfilesMenuOpen_ = false;
+    QTimer *trayRecoveryTimer_ = nullptr;
     QList<TerminalProfile> profiles_;
     TerminalTabWidget *tabs_ = nullptr;
     TerminalButtonPanel *sideButtonPanel_ = nullptr;

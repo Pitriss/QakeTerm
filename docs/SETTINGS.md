@@ -27,6 +27,8 @@ navigation. It does not own or start a terminal process.
 - **General** controls multiline-paste confirmation and **Save and restore
   terminal session**. Disabling session persistence leaves existing terminals
   and locks untouched, stops snapshot updates and starts fresh next time.
+  **Show system tray icon** and **Close window to tray** are independent,
+  off-by-default preferences.
 
 Profile and shortcut drafts are retained while navigating between settings
 sections, but must be applied before closing the Settings tab to persist them.
@@ -34,6 +36,34 @@ sections, but must be applied before closing the Settings tab to persist them.
 Application preferences are persisted in the existing `ui.ini`; terminal
 profiles remain in `profiles.ini`. The refactor does not reset existing
 preferences.
+
+## System tray
+
+Enable **General -> Show system tray icon** to add the Qt system tray icon.
+Left-click toggles the existing window, using the existing slide animation
+in Quake mode. Its context menu offers Show / hide, New terminal, Settings
+and Quit. The New terminal submenu lists saved profiles and updates whenever
+profiles are saved. Selecting a profile opens a new tab using its full launch
+and appearance settings without changing the toolbar's selected profile.
+Hiding preserves the shell processes, tabs and locks. The resource overlay
+pauses while the window is hidden.
+
+Enable **Close window to tray** separately to hide on an ordinary window
+close. The option only takes effect when the tray icon is usable. It does
+not change explicit Quit (including the configured Quit shortcut), which
+continues to require unlocking every locked tab. A rejected Quit from the
+tray reveals the locked tab. With the tray disabled or unavailable, ordinary
+close behavior remains unchanged. Disabling the tray preserves the close-to-
+tray preference but makes it inactive.
+
+A usable tray can also act as the recovery path for Quake mode when the global
+shortcut is unavailable. Startup still hides automatically only after global
+shortcut registration. If the tray is the only recovery path and its host
+vanishes while QakeTerm is hidden, a two-second availability check restores
+the window. This timer is inactive during normal visible use and does not
+exist with the tray disabled. Tray and activation support depend on the
+actual desktop environment; no additional KF or systemd dependencies are
+introduced. Autostart is not part of this feature.
 
 ## Terminal resource overlay
 

@@ -5,6 +5,8 @@ add_executable(qaketerm
     app/MainWindow.cpp
     app/MainWindow.h
     app/MainWindowSession.cpp
+    app/MainWindowTray.cpp
+    app/MainWindowAutostart.cpp
     app/MultilinePasteConfirmationFilter.cpp
     app/MultilinePasteConfirmationFilter.h
     app/TerminalPage.cpp
@@ -29,6 +31,8 @@ add_executable(qaketerm
     app/TabTitleSettingsWidget.h
     config/ColorSchemeCatalog.cpp
     config/ColorSchemeCatalog.h
+    config/AutostartManager.cpp
+    config/AutostartManager.h
     config/TerminalProfile.cpp
     config/TerminalProfile.h
     config/TabTitleSettings.cpp

@@ -25,12 +25,12 @@ mode remain open. Screen work is deferred for now.
 - [x] Animated top-edge drop-down mode on X11 with an X11 global key grab; Wayland uses XDG Desktop Portal for the global toggle and remains compositor-positioned.
 - [x] Configurable geometry, animation speed, monitor selection and Follow mouse behavior.
 - [x] Geometry adjustment shortcuts.
-- [ ] Optional system-tray integration with click-to-toggle behavior.
+- [x] Optional system-tray integration, click-to-toggle and close-to-tray; desktop validation pending.
 - [x] Native amd64 and arm64 package/test CI; v0.1.0 passed on Debian 13 and Devuan 6.
 
 ## P1: desktop integration and monitoring
 
-- System tray and optional autostart.
+- Optional autostart.
 - [x] Opt-in CPU/RAM overlay for the active visible terminal, with configurable position and two-second sampling.
 - Optional further process-monitoring improvements.
 - Split terminal views.

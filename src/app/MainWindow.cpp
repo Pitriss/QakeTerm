@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include "../config/AutostartManager.h"
 #include "ProfileDialog.h"
 #include "TerminalPage.h"
 #include "TabTitleSettingsWidget.h"
@@ -230,7 +231,7 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
     quitAction_->setObjectName(QStringLiteral("quitApplicationAction"));
     quitAction_->setShortcutContext(Qt::WindowShortcut);
     addAction(quitAction_);
-    connect(quitAction_, &QAction::triggered, this, &QWidget::close);
+    connect(quitAction_, &QAction::triggered, this, &MainWindow::requestQuit);
 
     manageProfilesAction_ = new QAction(tr("Manage profiles..."), this);
     manageProfilesAction_->setObjectName(QStringLiteral("manageProfilesAction"));
@@ -363,6 +364,7 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
                 hide();
             }
         }
+        syncTrayRecovery();
     });
     connect(globalShortcutManager_, &GlobalShortcutManager::sessionClosed,
             this, [this] {
@@ -375,9 +377,10 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
         quakeStartupHidePending_ = false;
         toggleQuakeModeAction_->setShortcut(quakeSettings_.enabled
             ? shortcutSequences_.value(QStringLiteral("toggleQuakeMode")) : QKeySequence());
-        statusBar()->showMessage(tr("Global shortcut unavailable: %1. The Quake window will "
-                                    "remain visible until a global shortcut is registered.")
+        statusBar()->showMessage(tr("Global shortcut unavailable: %1. Use the tray icon if "
+                                    "available; otherwise QakeTerm stays visible.")
                                      .arg(message), 12000);
+        syncTrayRecovery();
     });
 
     quakeFocusLossTimer_ = new QTimer(this);
@@ -477,6 +480,7 @@ void MainWindow::changeEvent(QEvent *event)
 void MainWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
+    syncTrayRecovery();
     QTimer::singleShot(0, this, [this] { syncResourceMonitoring(); });
     QTimer::singleShot(0, this, &MainWindow::applySidePanelWidth);
     QTimer::singleShot(0, this, &MainWindow::scheduleQuakeFocusLossCheck);
@@ -509,6 +513,7 @@ void MainWindow::hideEvent(QHideEvent *event)
     // Force suspension on the hide event, not just on a visibility query.
     syncResourceMonitoring(true);
     QMainWindow::hideEvent(event);
+    syncTrayRecovery();
 }
 
 void MainWindow::toggleResourceOverlay()
@@ -574,6 +579,7 @@ void MainWindow::populateProfileSelector()
     for (const TerminalProfile &profile : profiles_) {
         profileSelector_->addItem(profile.name, profile.id);
     }
+    rebuildTrayProfilesMenu();
 }
 
 TerminalProfile MainWindow::selectedProfile() const
@@ -696,6 +702,8 @@ void MainWindow::openSettingsTab()
     settingsPage_->setSidePanelWidth(sidePanelWidth_);
     settingsPage_->setSessionPersistenceEnabled(sessionPersistenceEnabled_);
     settingsPage_->setResourceOverlayPosition(resourceOverlayPosition_);
+    settingsPage_->setAutostartEnabled(autostartEnabled_);
+    settingsPage_->setTraySettings(trayEnabled_, closeToTray_);
     settingsPage_->setProperty("qaketermSpecialPage", true);
 
     const QIcon settingsIcon = settingsGearIcon(palette());
@@ -729,6 +737,10 @@ void MainWindow::openSettingsTab()
             this, &MainWindow::setSessionPersistenceEnabled);
     connect(settingsPage_, &SettingsPage::resourceOverlayPositionChanged,
             this, &MainWindow::setResourceOverlayPosition);
+    connect(settingsPage_, &SettingsPage::traySettingsChanged,
+            this, &MainWindow::setTraySettings);
+    connect(settingsPage_, &SettingsPage::autostartChanged,
+            this, &MainWindow::setAutostartEnabled);
     connect(settingsPage_, &SettingsPage::quakeModeSettingsChanged,
             this, &MainWindow::setQuakeModeSettings);
 
@@ -855,6 +867,9 @@ void MainWindow::restoreUiSettings()
         .toInt(&resourcePositionOk);
     resourceOverlayPosition_ = resourcePositionOk && resourcePosition >= 0 && resourcePosition <= 3
         ? resourcePosition : 0;
+    trayEnabled_ = settings.value(QStringLiteral("ui/trayEnabled"), false).toBool();
+    closeToTray_ = settings.value(QStringLiteral("ui/closeToTray"), false).toBool();
+    autostartEnabled_ = AutostartManager::isEnabled();
     quakeSettings_ = QuakeModeSettings::load(settings);
     {
         const QSignalBlocker blocker(confirmMultilinePasteAction_);
@@ -863,6 +878,7 @@ void MainWindow::restoreUiSettings()
     applyTabPresentation();
     applyQuakeWindowMode();
     updateGlobalShortcutRegistration();
+    updateTrayIcon();
 }
 
 void MainWindow::setConfirmMultilinePasteEnabled(bool enabled)
@@ -1750,11 +1766,12 @@ void MainWindow::hideQuakeWindow(bool animate)
     if (!quakeSettings_.enabled) {
         return;
     }
-    if (!globalShortcutManager_ || !globalShortcutManager_->isRegistered()) {
-        statusBar()->showMessage(tr("QakeTerm cannot hide safely because the global shortcut "
-                                    "is not registered."), 8000);
+    if (!canHideQuakeWindow()) {
+        statusBar()->showMessage(tr("QakeTerm cannot hide safely: neither the global shortcut "
+                                    "nor a system tray icon is available."), 8000);
         return;
     }
+    quakeStartupHidePending_ = false;
     quakeFocusLossTimer_->stop();
     quakeFocusWasOwned_ = false;
     if (!isVisible()) {
@@ -1796,7 +1813,8 @@ void MainWindow::scheduleQuakeFocusLossCheck()
     if (!quakeFocusLossTimer_) {
         return; // ActivationChange can arrive during window construction.
     }
-    if (!quakeSettings_.enabled || !quakeSettings_.hideOnFocusLoss || !isVisible()) {
+    if (!quakeSettings_.enabled || !quakeSettings_.hideOnFocusLoss || !isVisible()
+        || trayMenuOpen_ || trayProfilesMenuOpen_) {
         quakeFocusWasOwned_ = false;
         quakeFocusLossTimer_->stop();
         return;
@@ -1815,7 +1833,8 @@ void MainWindow::scheduleQuakeFocusLossCheck()
 void MainWindow::checkQuakeFocusLoss()
 {
     if (!quakeSettings_.enabled || !quakeSettings_.hideOnFocusLoss
-        || !isVisible() || !quakeTargetVisible_ || !quakeFocusWasOwned_) {
+        || !isVisible() || !quakeTargetVisible_ || !quakeFocusWasOwned_
+        || trayMenuOpen_ || trayProfilesMenuOpen_) {
         return;
     }
     if (isActiveWindow() || QGuiApplication::focusWindow()
@@ -1823,7 +1842,7 @@ void MainWindow::checkQuakeFocusLoss()
         || QApplication::activeModalWidget()) {
         return; // Menus, font picker, confirmations and other app windows.
     }
-    if (!globalShortcutManager_ || !globalShortcutManager_->isRegistered()) {
+    if (!canHideQuakeWindow()) {
         return; // Never hide the window without a reliable way to reopen it.
     }
     hideQuakeWindow(true);

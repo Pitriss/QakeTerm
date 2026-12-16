@@ -43,6 +43,8 @@ public:
     void setConfirmMultilinePasteEnabled(bool enabled);
     void setSessionPersistenceEnabled(bool enabled);
     void setResourceOverlayPosition(int position);
+    void setTraySettings(bool enabled, bool closeToTray);
+    void setAutostartEnabled(bool enabled);
     void setQuakeModeSettings(const QuakeModeSettings &settings);
     QuakeModeSettings quakeModeSettings() const;
 
@@ -57,6 +59,8 @@ signals:
     void confirmMultilinePasteChanged(bool enabled);
     void sessionPersistenceChanged(bool enabled);
     void resourceOverlayPositionChanged(int position);
+    void traySettingsChanged(bool enabled, bool closeToTray);
+    void autostartChanged(bool enabled);
     void quakeModeSettingsChanged(const QuakeModeSettings &settings);
     void sidePanelWidthChanged(int width);
 
@@ -74,6 +78,9 @@ private:
     QComboBox *closeButtonModeCombo_ = nullptr;
     QCheckBox *confirmMultilinePasteCheck_ = nullptr;
     QCheckBox *sessionPersistenceCheck_ = nullptr;
+    QCheckBox *trayEnabledCheck_ = nullptr;
+    QCheckBox *closeToTrayCheck_ = nullptr;
+    QCheckBox *autostartCheck_ = nullptr;
     QCheckBox *quakeEnabledCheck_ = nullptr;
     QCheckBox *quakeFollowMouseCheck_ = nullptr;
     QCheckBox *quakeHideOnFocusLossCheck_ = nullptr;

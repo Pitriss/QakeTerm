@@ -14,9 +14,10 @@ XDG Desktop Portal `org.freedesktop.portal.GlobalShortcuts` interface over the
 session D-Bus. The first Wayland binding may ask the desktop to approve or
 configure the shortcut. When Quake mode is enabled at startup, QakeTerm hides
 the window only after global registration succeeds. While a portal request is
-pending, and whenever registration fails, the window stays visible. It does not
-pretend that a window-scoped shortcut is global or hide the only window without
-a reliable way to show it again.
+pending or registration fails, startup leaves the window visible. A usable,
+opt-in system tray icon can subsequently show or hide the Quake window even
+without a registered global shortcut. Without either recovery path QakeTerm
+refuses to hide. It does not pretend a window-scoped shortcut is global.
 
 The Wayland portal is optional at runtime. QakeTerm registers the reverse-DNS
 application ID `io.github.pitriss.qaketerm` before constructing `QApplication`,
@@ -35,7 +36,8 @@ Enable **Settings -> Quake mode -> Hide when focus leaves the window** to
 roll up the Quake window when another application receives focus. It is off
 by default. The existing slide/hide mechanism is used, preserving every
 terminal session. Own popups, context menus and modal dialogs do not trigger
-auto-hide; the window also remains visible if its global toggle is unavailable.
+auto-hide; the window also remains visible unless either its global toggle or
+a usable tray icon can restore it.
 The feature follows window activation, not a global mouse grab, so clicking a
 panel that deliberately leaves focus unchanged does not necessarily hide it.
 

@@ -96,6 +96,40 @@ private slots:
         QCOMPARE(spy.count(), 0);
     }
 
+    void trayPreferencesEmitAndRestoreWithoutFeedback()
+    {
+        SettingsPage page(static_cast<int>(QTabWidget::West), false,
+                          static_cast<int>(TerminalTabWidget::CloseButtonMode::OnHover),
+                          true, 6);
+        auto *enabled = page.findChild<QCheckBox *>(QStringLiteral("trayEnabledCheck"));
+        auto *close = page.findChild<QCheckBox *>(QStringLiteral("closeToTrayCheck"));
+        QVERIFY(enabled && close);
+        QVERIFY(!enabled->isChecked());
+        QVERIFY(!close->isChecked());
+        QVERIFY(!close->isEnabled());
+        QSignalSpy spy(&page, &SettingsPage::traySettingsChanged);
+        enabled->setChecked(true);
+        QVERIFY(close->isEnabled());
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.first().at(0).toBool(), true);
+        QCOMPARE(spy.takeFirst().at(1).toBool(), false);
+        close->setChecked(true);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.first().at(0).toBool(), true);
+        QCOMPARE(spy.takeFirst().at(1).toBool(), true);
+        enabled->setChecked(false);
+        QVERIFY(!close->isEnabled());
+        QVERIFY(close->isChecked());
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.first().at(0).toBool(), false);
+        QCOMPARE(spy.takeFirst().at(1).toBool(), true);
+        page.setTraySettings(true, false);
+        QVERIFY(enabled->isChecked());
+        QVERIFY(close->isEnabled());
+        QVERIFY(!close->isChecked());
+        QCOMPARE(spy.count(), 0);
+    }
+
     void resourceOverlayPositionEmitsAndRestores()
     {
         SettingsPage page(static_cast<int>(QTabWidget::West), true,
@@ -281,6 +315,22 @@ private slots:
         QCOMPARE(titleChanges, 1);
         page.setTabTitleSettings(TabTitleSettings{});
         QCOMPARE(titleChanges, 1);
+    }
+    void autostartPreferenceEmitsAndRestoresWithoutFeedback()
+    {
+        SettingsPage page(static_cast<int>(QTabWidget::West), false,
+                          static_cast<int>(TerminalTabWidget::CloseButtonMode::OnHover),
+                          true, 6);
+        auto *check = page.findChild<QCheckBox *>(QStringLiteral("autostartCheck"));
+        QVERIFY(check);
+        QVERIFY(!check->isChecked());
+        QSignalSpy spy(&page, &SettingsPage::autostartChanged);
+        check->setChecked(true);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.takeFirst().at(0).toBool(), true);
+        page.setAutostartEnabled(false);
+        QVERIFY(!check->isChecked());
+        QCOMPARE(spy.count(), 0);
     }
 };
 

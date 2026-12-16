@@ -337,3 +337,21 @@ set_target_properties(qaketerm-resource-sampler-tests PROPERTIES
 target_include_directories(qaketerm-resource-sampler-tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/terminal)
 add_test(NAME qaketerm-resource-sampler COMMAND qaketerm-resource-sampler-tests)
+add_executable(qaketerm-autostart-manager-tests
+    tst_autostart_manager.cpp
+    ../src/config/AutostartManager.cpp
+    ../src/config/AutostartManager.h
+)
+
+target_include_directories(qaketerm-autostart-manager-tests
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/config
+)
+
+target_link_libraries(qaketerm-autostart-manager-tests
+    PRIVATE
+        Qt6::Core
+        Qt6::Test
+)
+
+add_test(NAME qaketerm-autostart-manager COMMAND qaketerm-autostart-manager-tests)
