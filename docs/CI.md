@@ -63,16 +63,25 @@ runtime. Review the pinned image reference when refreshing it.
 
 ## Release assets
 
-Both architecture jobs must pass. Download `qaketerm-amd64` and
-`qaketerm-arm64` from the successful workflow run. The first release produces:
+Both architecture jobs must pass before the `publish` job runs. It downloads
+`qaketerm-amd64` and `qaketerm-arm64` from the same workflow run, checks the
+package name, version, architecture and exact SHA256 manifest, and verifies
+that the remote tag still points to the built commit. It automatically creates
+the GitHub Release with generated release notes and these four assets:
 
-- `qaketerm_0.1.0-1_amd64.deb` and `SHA256SUMS-amd64`
-- `qaketerm_0.1.0-1_arm64.deb` and `SHA256SUMS-arm64`
+- `qaketerm_<version>_amd64.deb` and `SHA256SUMS-amd64`
+- `qaketerm_<version>_arm64.deb` and `SHA256SUMS-arm64`
 
 Use the same architecture-specific package on Debian 13 or Devuan 6.
 Install it with `sudo apt install ./qaketerm_....deb`.
 
-Creating commits, pushing branches and tags, dispatching image preparation,
-and publishing GitHub Releases are explicit maintainer actions. The tag CI
-has read-only repository permissions and uploads tested artifacts; it does
-not create or update a GitHub Release itself.
+Creating commits, pushing branches and tags, and dispatching image preparation
+remain explicit maintainer actions. Pushing a version tag authorizes automatic
+publication; no manual artifact download or release command is needed. Only
+the publishing job receives `contents: write`. It uses the repository Actions
+token and refuses to replace an existing release. If a failed upload leaves a
+draft, review and remove only that unpublished draft before retrying the
+publication job. Never delete or move an existing release tag.
+
+This workflow applies to future tags containing it. Older tagged workflows and
+already published releases are not modified.

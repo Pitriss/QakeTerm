@@ -68,8 +68,9 @@ bash tools/ci/check.sh
 GitHub Actions builds two native packages on version tags, one for `amd64`
 and one for `arm64`. Both are built on Debian 13 and the identical package
 bytes are installed and started in clean Debian 13 and Devuan 6 containers.
-The compiler images and caches are reused. The two tested packages are
-uploaded as workflow artifacts for explicit release publication. See [CI](docs/CI.md).
+The compiler images and caches are reused. After both architecture jobs pass,
+CI verifies the two packages again and automatically publishes the GitHub Release
+with both DEBs and their SHA256 manifests. See [CI](docs/CI.md).
 
 ## Configuration
 

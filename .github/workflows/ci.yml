@@ -150,3 +150,31 @@ jobs:
           retention-days: 30
           overwrite: true
           if-no-files-found: ignore
+
+  publish:
+    name: Publish tested release packages
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download tested amd64 package
+        uses: actions/download-artifact@v4
+        with:
+          name: qaketerm-amd64
+          path: ${{ runner.temp }}/qaketerm-release/amd64
+      - name: Download tested arm64 package
+        uses: actions/download-artifact@v4
+        with:
+          name: qaketerm-arm64
+          path: ${{ runner.temp }}/qaketerm-release/arm64
+      - name: Verify and publish both packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: bash packaging/ci-publish-release.sh "$TAG" "$RUNNER_TEMP/qaketerm-release"
