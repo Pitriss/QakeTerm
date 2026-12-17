@@ -355,3 +355,23 @@ target_link_libraries(qaketerm-autostart-manager-tests
 )
 
 add_test(NAME qaketerm-autostart-manager COMMAND qaketerm-autostart-manager-tests)
+
+
+# The sample provider is development-only; never install it.
+add_library(qaketerm-test-session-provider MODULE session_provider_test_plugin.cpp)
+target_link_libraries(qaketerm-test-session-provider PRIVATE Qt6::Widgets)
+set_target_properties(qaketerm-test-session-provider PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/session-providers")
+
+add_executable(qaketerm-session-provider-tests
+    tst_session_providers.cpp
+    ../src/session/SessionProvider.h
+    ../src/session/SessionProviderRegistry.cpp
+    ../src/session/SessionProviderRegistry.h
+    ../src/session/SessionPage.cpp
+    ../src/session/SessionPage.h)
+target_link_libraries(qaketerm-session-provider-tests PRIVATE Qt6::Widgets Qt6::Test)
+add_dependencies(qaketerm-session-provider-tests qaketerm-test-session-provider)
+add_test(NAME qaketerm-session-providers COMMAND qaketerm-session-provider-tests)
+set_tests_properties(qaketerm-session-providers PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "TerminalPage.h"
+#include "../session/SessionPage.h"
 #include "SettingsPage.h"
 #include "../terminal/TerminalWidgetFactory.h"
 
@@ -75,6 +76,13 @@ MainWindow::~MainWindow()
             auto *page = qobject_cast<TerminalPage *>(tabs_->widget(index));
             if (page && page->terminal()) {
                 disconnect(page->terminal(), nullptr, this, nullptr);
+            }
+            // Provider children may emit signals during QWidget destruction,
+            // after MainWindow's tab model members have been destroyed.
+            if (auto *session = dynamic_cast<SessionPage *>(tabs_->widget(index))) {
+                if (session->content()) {
+                    disconnect(session->content(), nullptr, this, nullptr);
+                }
             }
         }
     }
@@ -375,8 +383,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
         return;
     }
     for (int index = 0; index < tabs_->count(); ++index) {
-        auto *page = qobject_cast<TerminalPage *>(tabs_->widget(index));
-        if (page && page->closeLocked()) {
+        QWidget *page = tabs_->widget(index);
+        if (page && page->property("qaketermCloseLocked").toBool()) {
             event->ignore();
             if (!windowShownForTray()) {
                 showWindowFromTray(false);
@@ -385,6 +393,10 @@ void MainWindow::closeEvent(QCloseEvent *event)
             statusBar()->showMessage(tr("Unlock all locked tabs before quitting QakeTerm."), 8000);
             return;
         }
+    }
+    if (!closeProviderTabsForQuit()) {
+        event->ignore();
+        return;
     }
     saveSession();
     closingSession_ = true;

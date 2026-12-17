@@ -5,6 +5,15 @@ add_executable(qaketerm
     app/MainWindow.cpp
     app/MainWindow.h
     app/MainWindowSession.cpp
+    app/MainWindowProviders.cpp
+    session/SessionProvider.h
+    session/SessionUriProvider.h
+    session/SessionUri.h
+    session/SessionUriRouter.h
+    session/SessionProviderRegistry.cpp
+    session/SessionProviderRegistry.h
+    session/SessionPage.cpp
+    session/SessionPage.h
     app/MainWindowTray.cpp
     app/MainWindowAutostart.cpp
     app/MultilinePasteConfirmationFilter.cpp
@@ -86,9 +95,21 @@ endif()
 target_compile_definitions(qaketerm
     PRIVATE
         QAKETERM_VERSION="${PROJECT_VERSION}"
+        QAKETERM_SESSION_PROVIDER_DIR="${CMAKE_INSTALL_FULL_LIBDIR}/qaketerm/providers"
 )
 
 install(
     TARGETS qaketerm
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
+
+# Keep the ordinary terminal-only build free of provider dependencies.
+option(QAKETERM_BUILD_SCRCPY_PROVIDER "Build the optional Android scrcpy provider" OFF)
+if(QAKETERM_BUILD_SCRCPY_PROVIDER)
+    add_subdirectory(providers/scrcpy)
+endif()
+
+option(QAKETERM_BUILD_VMRC_PROVIDER "Build the optional VMware Remote Console provider" OFF)
+if(QAKETERM_BUILD_VMRC_PROVIDER)
+    add_subdirectory(providers/vmrc)
+endif()

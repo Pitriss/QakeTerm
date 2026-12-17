@@ -31,6 +31,9 @@ class QPoint;
 class QWidget;
 class QTermWidget;
 class TerminalPage;
+class SessionPage;
+class SessionProvider;
+class SessionProviderRegistry;
 class QTimer;
 class QToolBar;
 class QPropertyAnimation;
@@ -46,6 +49,7 @@ public:
     explicit MainWindow(QWidget *parent = nullptr,
                         QDBusConnection portalBus = QDBusConnection::sessionBus());
     ~MainWindow() override;
+    bool openVmrcUri(const QString &uri);
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -95,6 +99,13 @@ private:
     void connectTerminalSession(TerminalPage *page, QTermWidget *terminal);
     void prepareTerminalWidget(QTermWidget *terminal);
     void openNewTerminalForProfile(TerminalProfile profile);
+    void setupSessionProviders(QMenu *fileMenu);
+    void openProviderSession(SessionProvider *provider);
+    void addProviderSession(SessionProvider *provider, QWidget *content);
+    void updateProviderTabDisplay(SessionPage *page);
+    void showProviderTabContextMenu(SessionPage *page, const QPoint &globalPosition);
+    void renameProviderTab(SessionPage *page);
+    bool closeProviderTabsForQuit();
     TerminalPage *addSessionTab(const SavedTerminalTab &record);
     bool startSavedTerminal(TerminalPage *page, SavedTerminalTab record);
     void restoreSession();
@@ -144,6 +155,7 @@ private:
     TerminalTitleData collectTerminalTitleData(QTermWidget *terminal,
                                                const TerminalProfile &profile) const;
 
+    SessionProviderRegistry *providerRegistry_ = nullptr;
     ProfileStore profileStore_;
     SessionStore sessionStore_{ProfileStore::defaultConfigDirectory()
                                + QStringLiteral("/session.json")};

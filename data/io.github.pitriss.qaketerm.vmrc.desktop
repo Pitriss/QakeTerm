@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=QakeTerm VMware Remote Console
+Comment=Open a VMware Remote Console in QakeTerm
+Exec=qaketerm --vmrc %u
+TryExec=qaketerm
+Icon=io.github.pitriss.qaketerm
+Terminal=false
+NoDisplay=false
+MimeType=x-scheme-handler/vmrc;

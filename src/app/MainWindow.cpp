@@ -3,6 +3,7 @@
 #include "../config/AutostartManager.h"
 #include "ProfileDialog.h"
 #include "TerminalPage.h"
+#include "../session/SessionPage.h"
 #include "TabTitleSettingsWidget.h"
 #include "ShortcutSettingsDialog.h"
 #include "../terminal/TerminalWidgetFactory.h"
@@ -291,7 +292,9 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
     connect(openSettingsAction, &QAction::triggered,
             this, &MainWindow::openSettingsTab);
 
-    renameCurrentTabAction_ = new QAction(tr("Rename current terminal…"), this);
+    setupSessionProviders(fileMenu);
+
+    renameCurrentTabAction_ = new QAction(tr("Rename current tab…"), this);
     renameCurrentTabAction_->setObjectName(QStringLiteral("renameCurrentTabAction"));
     renameCurrentTabAction_->setShortcutContext(Qt::WindowShortcut);
     addAction(renameCurrentTabAction_);
@@ -642,8 +645,22 @@ void MainWindow::closeTerminal(int index)
         return;
     }
     if (page->property("qaketermCloseLocked").toBool()) {
-        statusBar()->showMessage(tr("This terminal tab is locked. Unlock it before closing."), 5000);
+        statusBar()->showMessage(tr("This tab is locked. Unlock it before closing."), 5000);
         return;
+    }
+    if (auto *session = dynamic_cast<SessionPage *>(page)) {
+        const QPointer<SessionPage> guard(session);
+        if (!session->requestClose()) {
+            statusBar()->showMessage(tr("The session refused to close."), 5000);
+            return;
+        }
+        if (!guard || (index = tabs_->indexOf(guard.data())) < 0) {
+            return;
+        }
+        page = guard.data();
+        if (guard->content()) {
+            disconnect(guard->content(), nullptr, this, nullptr);
+        }
     }
     manualTabTitles_.remove(page);
     fallbackTabTitles_.remove(page);
@@ -1229,6 +1246,10 @@ void MainWindow::showTabContextMenu(int index, const QPoint &globalPosition)
     if (index < 0 || index >= tabs_->count()) {
         return;
     }
+    if (auto *session = dynamic_cast<SessionPage *>(tabs_->widget(index))) {
+        showProviderTabContextMenu(session, globalPosition);
+        return;
+    }
     const QPointer<TerminalPage> page(qobject_cast<TerminalPage *>(tabs_->widget(index)));
     if (!page) {
         return;
@@ -1393,6 +1414,10 @@ void MainWindow::renameCurrentTab()
 void MainWindow::renameTab(int index)
 {
     if (index < 0 || index >= tabs_->count()) {
+        return;
+    }
+    if (auto *session = dynamic_cast<SessionPage *>(tabs_->widget(index))) {
+        renameProviderTab(session);
         return;
     }
     const QPointer<TerminalPage> page(qobject_cast<TerminalPage *>(tabs_->widget(index)));
