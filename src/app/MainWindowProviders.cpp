@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "../session/SessionPage.h"
+#include "../session/SessionManagerPage.h"
 #include "../session/SessionProvider.h"
 #include "../session/SessionProviderRegistry.h"
 #include "../session/SessionUriProvider.h"
@@ -26,11 +27,30 @@ void MainWindow::setupSessionProviders(QMenu *fileMenu)
     providerRegistry_->loadDirectory(overridePath.isEmpty()
         ? QStringLiteral(QAKETERM_SESSION_PROVIDER_DIR) : overridePath);
     const auto providers = providerRegistry_->providers();
-    if (providers.isEmpty()) {
-        return;
-    }
     auto *menu = new QMenu(tr("New session"), this);
     menu->setObjectName(QStringLiteral("newSessionMenu"));
+    auto *manager = menu->addAction(tr("Session manager"));
+    manager->setObjectName(QStringLiteral("sessionManagerAction"));
+    connect(manager, &QAction::triggered, this, [this] {
+        for (int index = 0; index < tabs_->count(); ++index) {
+            if (dynamic_cast<SessionManagerPage *>(tabs_->widget(index))) {
+                tabs_->setCurrentIndex(index);
+                return;
+            }
+        }
+        auto *page = new SessionManagerPage(ProfileStore::defaultConfigDirectory()
+            + QStringLiteral("/connections.json"), providerRegistry_->providers(), tabs_,
+            [this](SessionProvider *provider, QWidget *content) {
+                addProviderSession(provider, content);
+            }, tabs_);
+        const int index = tabs_->addTab(page, tr("Session manager"));
+        tabs_->setTabToolTip(index, tr("Saved connections"));
+        tabs_->setCurrentIndex(index);
+        tabs_->refreshCloseButtons();
+        sideButtonPanel_->refresh();
+    });
+    if (!providers.isEmpty())
+        menu->addSeparator();
     for (SessionProvider *provider : providers) {
         QAction *action = menu->addAction(provider->displayName());
         connect(action, &QAction::triggered, this, [this, provider] {
@@ -42,7 +62,7 @@ void MainWindow::setupSessionProviders(QMenu *fileMenu)
     auto *button = new QToolButton(settingsToolBar_);
     button->setObjectName(QStringLiteral("newSessionToolButton"));
     button->setText(tr("New session"));
-    button->setToolTip(tr("Open a non-terminal session"));
+    button->setToolTip(tr("Open a non-terminal session or manage saved connections"));
     button->setIcon(QIcon::fromTheme(QStringLiteral("network-server")));
     button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     button->setMenu(menu);

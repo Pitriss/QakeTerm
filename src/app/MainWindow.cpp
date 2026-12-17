@@ -483,6 +483,14 @@ void MainWindow::changeEvent(QEvent *event)
 void MainWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
+    configureQuakeX11Taskbar(this, quakeSettings_.enabled);
+    // Qt or the window manager may update the native state during mapping.
+    // Reassert the current mode once the show operation has completed.
+    QTimer::singleShot(0, this, [this] {
+        if (isVisible()) {
+            configureQuakeX11Taskbar(this, quakeSettings_.enabled);
+        }
+    });
     syncTrayRecovery();
     QTimer::singleShot(0, this, [this] { syncResourceMonitoring(); });
     QTimer::singleShot(0, this, &MainWindow::applySidePanelWidth);
@@ -1634,6 +1642,7 @@ void MainWindow::applyQuakeWindowMode()
             setWindowFlags(normalWindowFlags_ | Qt::FramelessWindowHint
                            | Qt::WindowStaysOnTopHint);
             quakeWindowFlagsApplied_ = true;
+            configureQuakeX11Taskbar(this, true);
             configureQuakeX11Animation(this, true, 0);
             if (isVisible()) {
                 show();
@@ -1653,6 +1662,7 @@ void MainWindow::applyQuakeWindowMode()
     if (quakeWindowFlagsApplied_) {
         const bool wasVisible = isVisible();
         configureQuakeX11Animation(this, false, 0);
+        configureQuakeX11Taskbar(this, false);
         setWindowFlags(normalWindowFlags_);
         quakeWindowFlagsApplied_ = false;
         if (wasVisible) {

@@ -1,0 +1,35 @@
+#pragma once
+
+#include "SessionProfileProvider.h"
+
+#include <QByteArray>
+#include <QList>
+#include <QString>
+
+struct SavedConnection
+{
+    QString id;
+    QString name;
+    QString group;
+    QString providerId;
+    SessionProfileOptions options;
+};
+
+// Separate from the terminal session snapshot. Never replace an unreadable,
+// unsupported or concurrently modified file. A successful load is required
+// before saving; writes are atomic and serialized between app instances.
+class SavedConnections final
+{
+public:
+    explicit SavedConnections(QString path);
+    bool load(QList<SavedConnection> &connections, QString *error = nullptr);
+    bool save(const QList<SavedConnection> &connections, QString *error = nullptr);
+    static QString validate(const QList<SavedConnection> &connections);
+
+private:
+    bool read(QByteArray &bytes, bool &missing, QString *error) const;
+    QString path_;
+    QByteArray loadedBytes_;
+    bool loadedMissing_ = false;
+    bool loaded_ = false;
+};

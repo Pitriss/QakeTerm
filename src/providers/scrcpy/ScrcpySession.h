@@ -22,6 +22,7 @@ public:
                            QString title, QWidget *parent = nullptr);
     ~ScrcpySession() override;
     bool isAvailable() const;
+    void startSavedSession() { startScrcpy(); }
 
 protected:
     void closeEvent(QCloseEvent *event) override;

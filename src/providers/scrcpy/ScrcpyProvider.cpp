@@ -1,4 +1,5 @@
 #include "../../session/SessionProvider.h"
+#include "../../session/SessionProfileProvider.h"
 #include "ScrcpyDevices.h"
 #include "ScrcpySession.h"
 
@@ -23,6 +24,16 @@
 #include <QVBoxLayout>
 
 namespace {
+QString preferredScrcpyPath()
+{
+    const QString configured = qEnvironmentVariable("QAKETERM_SCRCPY_PATH");
+    if (!configured.isEmpty())
+        return configured;
+    QSettings settings;
+    return settings.value(QStringLiteral("providers/scrcpy/executable"),
+        QStandardPaths::findExecutable(QStringLiteral("scrcpy"))).toString();
+}
+
 QString executablePath(const QString &input)
 {
     const QString value = input.trimmed();
@@ -56,11 +67,7 @@ public:
         auto *layout = new QVBoxLayout(this);
         auto *form = new QFormLayout;
         QSettings settings;
-        QString preferred = qEnvironmentVariable("QAKETERM_SCRCPY_PATH");
-        if (preferred.isEmpty()) {
-            preferred = settings.value(QStringLiteral("providers/scrcpy/executable"),
-                QStandardPaths::findExecutable(QStringLiteral("scrcpy"))).toString();
-        }
+        const QString preferred = preferredScrcpyPath();
         lastSerial_ = settings.value(QStringLiteral("providers/scrcpy/serial")).toString();
         path_ = new QLineEdit(preferred, this);
         auto *pathRow = new QHBoxLayout;
@@ -225,14 +232,75 @@ private:
 };
 } // namespace
 
-class ScrcpyProvider final : public QObject, public SessionProvider
+class ScrcpyProvider final : public QObject, public SessionProvider, public SessionProfileProvider
 {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QAKETERM_SESSION_PROVIDER_IID)
-    Q_INTERFACES(SessionProvider)
+    Q_INTERFACES(SessionProvider SessionProfileProvider)
 public:
     QString id() const override { return QStringLiteral("scrcpy"); }
     QString displayName() const override { return tr("Android (scrcpy)"); }
+
+    QList<SessionProfileField> profileFields() const override
+    {
+        QSettings settings;
+        return {{QStringLiteral("serial"), tr("ADB serial"),
+                 settings.value(QStringLiteral("providers/scrcpy/serial")).toString(),
+                 tr("Serial from adb devices -l"), true},
+                {QStringLiteral("executable"), tr("scrcpy executable"), preferredScrcpyPath(),
+                 tr("Empty = use the configured default"), false}};
+    }
+
+    QString validateProfile(const SessionProfileOptions &options) const override
+    {
+        const QString serial = options.value(QStringLiteral("serial"));
+        if (serial.isEmpty() || serial.size() > 256 || serial.startsWith(QLatin1Char('-'))
+            || serial.contains(QStringLiteral("://")))
+            return tr("Enter the ADB device serial, not a connection URL.");
+        for (const QChar ch : serial) {
+            if (ch.isSpace() || ch.category() == QChar::Other_Control)
+                return tr("The ADB serial must not contain whitespace or control characters.");
+        }
+        return {};
+    }
+
+    QWidget *createSessionFromProfile(const SessionProfileOptions &options,
+                                      QWidget *parent, QString *error) override
+    {
+        if (error) error->clear();
+        const QString invalid = validateProfile(options);
+        if (!invalid.isEmpty()) {
+            if (error) *error = invalid;
+            return nullptr;
+        }
+        if (QGuiApplication::platformName() != QStringLiteral("xcb")) {
+            if (error) *error = tr("The scrcpy embedding provider currently requires X11 (Qt xcb).");
+            return nullptr;
+        }
+        const QString serial = options.value(QStringLiteral("serial"));
+        const QString configured = options.value(QStringLiteral("executable"));
+        const QString scrcpy = executablePath(configured.isEmpty() ? preferredScrcpyPath() : configured);
+        if (scrcpy.isEmpty()) {
+            if (error) *error = tr("The saved scrcpy executable is unavailable. Edit the connection.");
+            return nullptr;
+        }
+        const QString adb = adbForScrcpy(scrcpy);
+        if (adb.isEmpty()) {
+            if (error) *error = tr("ADB not found beside scrcpy, in ADB or in PATH.");
+            return nullptr;
+        }
+        auto *session = createAndroidSession(scrcpy, adb, serial,
+            tr("%1 [Android]").arg(serial), parent, error);
+        if (session) {
+            // Explicit Open from the manager starts only the saved serial.
+            // Defer until MainWindow has inserted and selected the new tab.
+            QTimer::singleShot(0, session, [session] {
+                if (session->isVisible())
+                    session->startSavedSession();
+            });
+        }
+        return session;
+    }
 
     QWidget *createSession(QWidget *parent, QString *error) override
     {
@@ -245,26 +313,36 @@ public:
         if (dialog.exec() != QDialog::Accepted) {
             return nullptr;
         }
-        const QString serial = dialog.serial();
+        auto *session = createAndroidSession(dialog.scrcpy(), dialog.adb(), dialog.serial(),
+                                              dialog.modelTitle(), parent, error);
+        if (session) {
+            QSettings settings;
+            settings.setValue(QStringLiteral("providers/scrcpy/executable"), dialog.scrcpy());
+            settings.setValue(QStringLiteral("providers/scrcpy/serial"), dialog.serial());
+        }
+        return session;
+    }
+
+private:
+    ScrcpySession *createAndroidSession(const QString &scrcpy, const QString &adb,
+                                       const QString &serial, const QString &title,
+                                       QWidget *parent, QString *error)
+    {
         if (serial.isEmpty() || activeSerials_.contains(serial)) {
             if (error) *error = tr("This Android device already has a session or is unavailable.");
             return nullptr;
         }
-        auto *session = new ScrcpySession(dialog.scrcpy(), dialog.adb(), serial, dialog.modelTitle(), parent);
+        auto *session = new ScrcpySession(scrcpy, adb, serial, title, parent);
         if (!session->isAvailable()) {
             if (error) *error = tr("Cannot connect to X11 or the XTest extension.");
             delete session;
             return nullptr;
         }
-        QSettings settings;
-        settings.setValue(QStringLiteral("providers/scrcpy/executable"), dialog.scrcpy());
-        settings.setValue(QStringLiteral("providers/scrcpy/serial"), serial);
         activeSerials_.insert(serial);
         connect(session, &QObject::destroyed, this, [this, serial] { activeSerials_.remove(serial); });
         return session;
     }
 
-private:
     QSet<QString> activeSerials_;
 };
 

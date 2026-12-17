@@ -7,6 +7,11 @@ add_executable(qaketerm
     app/MainWindowSession.cpp
     app/MainWindowProviders.cpp
     session/SessionProvider.h
+    session/SessionProfileProvider.h
+    session/SavedConnections.h
+    session/SavedConnections.cpp
+    session/SessionManagerPage.h
+    session/SessionManagerPage.cpp
     session/SessionUriProvider.h
     session/SessionUri.h
     session/SessionUriRouter.h
@@ -112,4 +117,13 @@ endif()
 option(QAKETERM_BUILD_VMRC_PROVIDER "Build the optional VMware Remote Console provider" OFF)
 if(QAKETERM_BUILD_VMRC_PROVIDER)
     add_subdirectory(providers/vmrc)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(qaketerm-saved-connections-test session/tst_saved_connections.cpp
+        session/SavedConnections.cpp)
+    target_link_libraries(qaketerm-saved-connections-test PRIVATE Qt6::Core)
+    set_target_properties(qaketerm-saved-connections-test PROPERTIES
+        AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    add_test(NAME qaketerm-saved-connections COMMAND qaketerm-saved-connections-test)
 endif()

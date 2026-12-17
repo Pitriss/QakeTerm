@@ -41,3 +41,26 @@ adding virtual methods to `SessionProvider`. `--vmrc` requests are accepted
 only by the VMRC provider via the configuration-scoped session D-Bus router.
 The original URI is validated and passed as a single string without logging
 or storing it. A provider with no URI extension remains usable via New session.
+
+## Saved connections (Session manager)
+
+Open New session > Session manager. This is a regular, closable tab; it is
+available even when optional providers are not installed. Use New to choose a
+provider, name the connection and optionally assign a group. Double-click a
+saved entry or select Open. Edit and Remove change only the saved definition,
+not an already running session. Reload rereads the file after an external edit.
+
+Profiles live in `connections.json` in QakeTerm's existing config directory.
+They do not change terminal `session.json`. The versioned JSON file is written
+atomically under a lock, and invalid or concurrently modified files are never
+silently replaced. Missing providers do not cause saved entries to disappear.
+
+The optional `SessionProfileProvider` extension supplies its own settings fields
+and validation and creates a session from those values. It does not change the
+existing provider or URI ABI. Fields are for durable non-secret settings only.
+This version supports an Android device serial and optional scrcpy executable,
+and an existing VMRC console name. Android Open attempts to start the selected
+serial. A VMRC bookmark attaches only if an exact, unique eligible open console
+is found; otherwise it opens a session with manual selection. It cannot create a
+new vSphere connection without a fresh URI. No URI tickets or passwords are
+stored, and connections are not automatically launched at application startup.

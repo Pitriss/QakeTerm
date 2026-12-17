@@ -1,4 +1,5 @@
 #include "../../session/SessionProvider.h"
+#include "../../session/SessionProfileProvider.h"
 #include "../../session/SessionUriProvider.h"
 #include "../../session/SessionUri.h"
 #include "VmrcTitle.h"
@@ -410,6 +411,23 @@ public:
 
     bool isAvailable() const { return m_x11.valid(); }
 
+    void selectSavedConsole(const QString &name)
+    {
+        m_savedTitle = vmrcTabTitle(name);
+        setWindowTitle(m_savedTitle);
+        // MainWindow inserts the new tab synchronously after this factory
+        // returns. Only attempt automatic attachment for an exact, unique
+        // matching, ordinary VMRC console, never for a login dialog.
+        QTimer::singleShot(0, this, [this] {
+            refresh();
+            const int index = savedMatchIndex();
+            if (isVisible() && index >= 0) {
+                m_windows->setCurrentIndex(index);
+                attach(true);
+            }
+        });
+    }
+
     bool launchUri(const QString &uri, QString *error)
     {
         if (!isValidVmrcUri(uri)) {
@@ -514,6 +532,23 @@ private:
         m_detach->setEnabled(m_embedded && !m_busy);
     }
 
+    int savedMatchIndex() const
+    {
+        if (m_savedTitle.isEmpty() || !m_x11.valid() || m_all->isChecked())
+            return -1;
+        const auto clients = m_x11.clients(false, mainWindowId());
+        int result = -1;
+        for (const auto &client : clients) {
+            if (!m_x11.autoConsole(client) || vmrcTabTitle(client.title) != m_savedTitle)
+                continue;
+            const int index = m_windows->findData(QVariant::fromValue(static_cast<qulonglong>(client.id)));
+            if (index < 0 || result >= 0)
+                return -1;
+            result = index;
+        }
+        return result;
+    }
+
     void refresh()
     {
         if (m_embedded || m_busy || m_launchTimer.isActive())
@@ -535,12 +570,18 @@ private:
                     .arg(static_cast<qulonglong>(client.id), 0, 16);
                 m_windows->addItem(description, QVariant::fromValue(static_cast<qulonglong>(client.id)));
             }
-            const int index = m_windows->findData(previous);
-            // Never preselect an unrelated desktop window after refreshing.
+            int index = m_windows->findData(previous);
+            // Preserve explicit selections. Otherwise preselect only an exact,
+            // unique saved console; never use an unrelated desktop window.
+            if (index < 0)
+                index = savedMatchIndex();
             m_windows->setCurrentIndex(index);
         }
         updateControls();
-        if (!m_windows->count()) {
+        if (!m_savedTitle.isEmpty() && m_windows->currentIndex() < 0) {
+            setStatus(QStringLiteral("Saved VMRC console is not uniquely available. Open it in vSphere, "
+                                     "then Refresh; select the intended console manually if necessary."));
+        } else if (!m_windows->count()) {
             setStatus(QStringLiteral("No matching visible X11 windows. Open/restore VMRC, then Refresh. "
                                      "If necessary, enable Show all windows."));
         } else {
@@ -624,7 +665,7 @@ private:
         }
     }
 
-    void attach()
+    void attach(bool fromSavedProfile = false)
     {
         if (m_busy || m_embedded || m_launchTimer.isActive() || !m_x11.valid() || m_windows->currentIndex() < 0)
             return;
@@ -639,8 +680,9 @@ private:
         QString selectedTitle;
         for (const auto &client : clients) {
             if (client.id == id) {
-                eligible = true;
                 selectedTitle = vmrcTabTitle(client.title);
+                eligible = !fromSavedProfile || (m_x11.autoConsole(client)
+                    && selectedTitle == m_savedTitle);
                 break;
             }
         }
@@ -781,6 +823,7 @@ private:
     }
 
     X11Windows m_x11;
+    QString m_savedTitle;
     QComboBox *m_windows = nullptr;
     QCheckBox *m_all = nullptr;
     QPushButton *m_refresh = nullptr;
@@ -808,14 +851,43 @@ private:
 
 } // namespace
 
-class VmrcProvider final : public QObject, public SessionProvider, public SessionUriProvider
+class VmrcProvider final : public QObject, public SessionProvider, public SessionUriProvider,
+                           public SessionProfileProvider
 {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QAKETERM_SESSION_PROVIDER_IID)
-    Q_INTERFACES(SessionProvider SessionUriProvider)
+    Q_INTERFACES(SessionProvider SessionUriProvider SessionProfileProvider)
 public:
     QString id() const override { return QStringLiteral("vmrc"); }
     QString displayName() const override { return tr("VMware Remote Console (VMRC)"); }
+
+    QList<SessionProfileField> profileFields() const override
+    {
+        return {{QStringLiteral("console"), tr("VM console name"), {},
+                 tr("Server name from the VMRC window title, not a URI"), true}};
+    }
+
+    QString validateProfile(const SessionProfileOptions &options) const override
+    {
+        const QString name = options.value(QStringLiteral("console"));
+        if (name.size() > 256 || vmrcTabTitle(name) == QStringLiteral("VMRC"))
+            return tr("Enter a specific VM console name, not a VMware URL or ticket.");
+        return {};
+    }
+
+    QWidget *createSessionFromProfile(const SessionProfileOptions &options,
+                                      QWidget *parent, QString *error) override
+    {
+        const QString invalid = validateProfile(options);
+        if (!invalid.isEmpty()) {
+            if (error) *error = invalid;
+            return nullptr;
+        }
+        auto *session = static_cast<VmrcSession *>(createSession(parent, error));
+        if (session)
+            session->selectSavedConsole(options.value(QStringLiteral("console")));
+        return session;
+    }
 
     QStringList uriSchemes() const override { return {QStringLiteral("vmrc")}; }
 
