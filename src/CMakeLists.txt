@@ -15,6 +15,7 @@ add_executable(qaketerm
     session/SessionUriProvider.h
     session/SessionUri.h
     session/SessionUriRouter.h
+    session/SessionInstance.h
     session/SessionProviderRegistry.cpp
     session/SessionProviderRegistry.h
     session/SessionPage.cpp
@@ -126,4 +127,21 @@ if(BUILD_TESTING)
     set_target_properties(qaketerm-saved-connections-test PROPERTIES
         AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
     add_test(NAME qaketerm-saved-connections COMMAND qaketerm-saved-connections-test)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(qaketerm-session-router-test session/tst_session_router.cpp
+        session/SessionUriRouter.h session/SessionInstance.h)
+    # moc must use an include-path-relative header, not a path relative to
+    # the generated file: the build directory may be reached via a symlink.
+    target_include_directories(qaketerm-session-router-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    set_target_properties(qaketerm-session-router-test PROPERTIES AUTOMOC_PATH_PREFIX ON)
+    target_link_libraries(qaketerm-session-router-test PRIVATE Qt6::Core Qt6::DBus)
+    # Use an isolated bus, never the developer's running QakeTerm router.
+    find_program(QAKETERM_DBUS_RUN_SESSION dbus-run-session)
+    if(QAKETERM_DBUS_RUN_SESSION)
+        add_test(NAME qaketerm-session-router COMMAND "${QAKETERM_DBUS_RUN_SESSION}"
+            -- $<TARGET_FILE:qaketerm-session-router-test>)
+        set_tests_properties(qaketerm-session-router PROPERTIES TIMEOUT 25)
+    endif()
 endif()

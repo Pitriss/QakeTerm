@@ -2,17 +2,20 @@
 #include "config/ColorSchemeCatalog.h"
 #include "config/ProfileStore.h"
 #include "session/SessionUriRouter.h"
+#include "session/SessionInstance.h"
 
 #include <QApplication>
 #include <QGuiApplication>
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusMessage>
-#include <QDBusReply>
+#include <QDir>
+#include <QLockFile>
+#include <QProcess>
 #include <QMessageBox>
 #include <QStringList>
-#include <QTimer>
 #include <QVariantMap>
+#include <cstring>
 
 namespace {
 
@@ -45,71 +48,124 @@ void registerDesktopPortalApplicationId(const QDBusConnection &bus)
 
 int main(int argc, char *argv[])
 {
-    QGuiApplication::setDesktopFileName(kDesktopApplicationId);
-    const QDBusConnection portalBus = createPortalConnection();
-    registerDesktopPortalApplicationId(portalBus);
-    QApplication app(argc, argv);
+    // The URI launcher is deliberately separate from the long-lived GUI.
+    // Copy and erase the original URI argument before Qt can cache argv or
+    // publish it in an X11 property. Linux exposes argv via /proc/PID/cmdline.
+    bool uriRequested = false;
+    bool validInvocation = false;
+    QString uri;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--vmrc") != 0)
+            continue;
+        uriRequested = true;
+        validInvocation = argc == 3 && i == 1;
+        if (i + 1 < argc) {
+            if (validInvocation)
+                uri = QString::fromLocal8Bit(argv[i + 1]);
+            std::memset(argv[i + 1], 0, std::strlen(argv[i + 1]));
+        }
+        break;
+    }
+    if (uriRequested) {
+        argc = 1;
+        argv[1] = nullptr;
+    }
 
+    QGuiApplication::setDesktopFileName(kDesktopApplicationId);
+    QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("Pitriss"));
     QCoreApplication::setApplicationName(QStringLiteral("QakeTerm"));
     QCoreApplication::setApplicationVersion(QStringLiteral(QAKETERM_VERSION));
 
-    // A normal launch may still open another window. Only the first instance
-    // for this configuration receives URI requests. A handler launch forwards
-    // once and exits instead of creating another GUI or replaying a ticket.
-    const QStringList args = app.arguments();
-    QString uri;
-    const bool uriRequested = args.contains(QStringLiteral("--vmrc"));
+    const QString configDirectory = ProfileStore::defaultConfigDirectory();
+    const QString service = sessionUriServiceName(configDirectory);
+    auto bus = QDBusConnection::sessionBus();
+    const auto fail = [](const QString &message) {
+        QMessageBox::critical(nullptr, QObject::tr("QakeTerm"), message);
+        return 1;
+    };
+    const auto forward = [&](const QString &method, const QString &request = QString()) {
+        const QString owner = SessionInstance::waitForReadyOwner(bus, service);
+        return !owner.isEmpty() && SessionInstance::call(bus, owner, method, request);
+    };
+
     if (uriRequested) {
-        if (args.size() != 3 || args.at(1) != QStringLiteral("--vmrc")
-            || !isValidVmrcUri(args.at(2))) {
-            QMessageBox::critical(nullptr, QObject::tr("QakeTerm"),
-                                  QObject::tr("Invalid VMRC URI."));
+        if (!validInvocation || !isValidVmrcUri(uri)) {
+            fail(QObject::tr("Invalid VMRC URI."));
             return 2;
         }
-        uri = args.at(2);
-    }
-    auto bus = QDBusConnection::sessionBus();
-    const QString service = sessionUriServiceName(ProfileStore::defaultConfigDirectory());
-    const QString path = QStringLiteral("/SessionRouter");
-    SessionUriRouter router;
-    bool ownsService = false;
-    if (bus.isConnected() && bus.registerObject(path, &router, QDBusConnection::ExportScriptableSlots)) {
-        ownsService = bus.registerService(service);
-        if (!ownsService)
-            bus.unregisterObject(path);
-    }
-    if (uriRequested && bus.isConnected() && !ownsService) {
-        QDBusMessage message = QDBusMessage::createMethodCall(service, path,
-            QStringLiteral("io.github.pitriss.qaketerm.SessionRouter1"), QStringLiteral("OpenVmrc"));
-        message << uri;
-        const QDBusReply<bool> reply = bus.call(message, QDBus::Block, 15000);
-        if (reply.isValid() && reply.value())
+        if (!bus.isConnected())
+            return fail(QObject::tr("VMRC links require a working session D-Bus."));
+        if (SessionInstance::serviceOwner(bus, service).isEmpty()) {
+            // No URI in the child's arguments, environment, or files. It
+            // inherits the caller's config/provider paths, just as before.
+            // Concurrent launchers can start children, but only one can hold
+            // the instance lock and register the service.
+            if (!QProcess::startDetached(QCoreApplication::applicationFilePath(),
+                                        {QStringLiteral("--session-router-start")}))
+                return fail(QObject::tr("Could not start QakeTerm."));
+        }
+        if (forward(QStringLiteral("OpenVmrc"), uri))
             return 0;
-        // Never retry after an ambiguous D-Bus failure: the recipient may
-        // already have consumed the single-use ticket. Do not log reply text.
-        QMessageBox::critical(nullptr, QObject::tr("QakeTerm"),
-            QObject::tr("The running QakeTerm did not accept the VMRC request. "
-                        "Check its status and open a fresh link if needed."));
-        return 1;
+        // No retry after an ambiguous error: the single-use ticket may
+        // already have been consumed. Never print the original URI.
+        return fail(QObject::tr("QakeTerm did not accept the VMRC request. "
+                                "Check its status and open a fresh link if needed."));
     }
 
+    const bool routerStart = app.arguments().contains(QStringLiteral("--session-router-start"));
+    const auto activatePrimary = [&]() {
+        // A redundant child of a URI launcher need not activate the window:
+        // the launcher will send the URI to the actual primary itself.
+        if (routerStart || forward(QStringLiteral("Activate")))
+            return 0;
+        return fail(QObject::tr("QakeTerm is already running but could not be activated. "
+                                "Check the other instance and the session D-Bus."));
+    };
+
+    // A lifetime lock also protects profiles if the session bus is absent,
+    // or if the same configuration is used from another desktop session.
+    // It is distinct from the optional terminal-session persistence lock.
+    if (!QDir().mkpath(configDirectory))
+        return fail(QObject::tr("Could not create the QakeTerm configuration directory."));
+    QLockFile instanceLock(configDirectory + QStringLiteral("/instance.lock"));
+    instanceLock.setStaleLockTime(0);
+    if (!instanceLock.tryLock(0)) {
+        if (instanceLock.error() == QLockFile::LockFailedError)
+            return activatePrimary();
+        return fail(QObject::tr("Could not acquire the QakeTerm instance lock."));
+    }
+
+    SessionUriRouter router;
+    bool ownsService = false;
+    if (bus.isConnected()) {
+        if (!bus.registerObject(SessionInstance::routerPath(), &router,
+                                QDBusConnection::ExportScriptableSlots))
+            return fail(QObject::tr("Could not register the QakeTerm session router."));
+        ownsService = bus.registerService(service);
+        if (!ownsService) {
+            bus.unregisterObject(SessionInstance::routerPath());
+            instanceLock.unlock();
+            // Covers an older, still-running QakeTerm without the new lock.
+            return activatePrimary();
+        }
+    }
+
+    // Do not make secondary invocations register a global shortcut portal
+    // connection or instantiate any terminal widgets.
+    const QDBusConnection portalBus = createPortalConnection();
+    registerDesktopPortalApplicationId(portalBus);
     ColorSchemeCatalog::initialize();
 
     MainWindow window(nullptr, portalBus);
-    router.setHandler([&window](const QString &request) { return window.openVmrcUri(request); });
     window.show();
-    if (uriRequested) {
-        // Run only after the widget tree exists and the GUI event loop starts.
-        QTimer::singleShot(0, &window, [&window, request = std::move(uri)] {
-            window.openVmrcUri(request);
-        });
-    }
+    router.setHandlers([&window](const QString &request) { return window.openVmrcUri(request); },
+                       [&window] { return window.activateExistingInstance(); });
     const int result = app.exec();
-    router.setHandler({});
+    router.setHandlers({}, {});
     if (ownsService) {
         bus.unregisterService(service);
-        bus.unregisterObject(path);
+        bus.unregisterObject(SessionInstance::routerPath());
     }
     return result;
 }

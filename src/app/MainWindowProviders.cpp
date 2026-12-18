@@ -83,6 +83,18 @@ void MainWindow::openProviderSession(SessionProvider *provider)
     addProviderSession(provider, content);
 }
 
+bool MainWindow::activateExistingInstance()
+{
+    if (closingSession_)
+        return false;
+    showWindowFromTray(false);
+    if (QWidget *modal = QApplication::activeModalWidget()) {
+        modal->raise();
+        modal->activateWindow();
+    }
+    return true;
+}
+
 bool MainWindow::openVmrcUri(const QString &uri)
 {
     if (closingSession_ || !isValidVmrcUri(uri))

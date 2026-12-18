@@ -50,6 +50,7 @@ public:
                         QDBusConnection portalBus = QDBusConnection::sessionBus());
     ~MainWindow() override;
     bool openVmrcUri(const QString &uri);
+    bool activateExistingInstance();
 
 protected:
     void changeEvent(QEvent *event) override;

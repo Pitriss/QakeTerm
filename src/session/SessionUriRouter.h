@@ -29,17 +29,30 @@ class SessionUriRouter final : public QObject
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "io.github.pitriss.qaketerm.SessionRouter1")
 public:
-    void setHandler(std::function<bool(const QString &)> handler)
+    void setHandlers(std::function<bool(const QString &)> handler,
+                     std::function<bool()> activate)
     {
         handler_ = std::move(handler);
+        activate_ = std::move(activate);
     }
 
 public slots:
+    Q_SCRIPTABLE bool Ready() const
+    {
+        return static_cast<bool>(handler_) && static_cast<bool>(activate_);
+    }
+
+    Q_SCRIPTABLE bool Activate()
+    {
+        return Ready() && activate_();
+    }
+
     Q_SCRIPTABLE bool OpenVmrc(const QString &uri)
     {
-        return handler_ && isValidVmrcUri(uri) && handler_(uri);
+        return Ready() && isValidVmrcUri(uri) && handler_(uri);
     }
 
 private:
     std::function<bool(const QString &)> handler_;
+    std::function<bool()> activate_;
 };
