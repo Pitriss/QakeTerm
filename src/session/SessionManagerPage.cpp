@@ -1,6 +1,8 @@
 #include "SessionManagerPage.h"
 #include "SessionProvider.h"
 #include "SessionProfileProvider.h"
+#include "SessionProfileFieldEditor.h"
+#include "SessionProfileCredentialsProvider.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -74,7 +76,7 @@ public:
         layout->addLayout(form);
         fields_ = new QFormLayout;
         layout->addLayout(fields_);
-        auto *note = new QLabel(tr("Only non-secret connection settings are saved. Do not enter passwords, private keys or temporary VMware URLs."), this);
+        auto *note = new QLabel(tr("Only non-secret connection settings are written to connections.json. Dedicated password fields use the system password store. Do not enter passwords, private keys or temporary VMware URLs in other fields."), this);
         note->setWordWrap(true);
         note->setTextFormat(Qt::PlainText);
         layout->addWidget(note);
@@ -95,8 +97,21 @@ public:
     }
 
     SavedConnection record() const { return record_; }
+    QString saveCredentials(QWidget *dialogParent)
+    {
+        if (!credentials_)
+            return {};
+        auto *extension = credentialExtension();
+        return extension ? extension->saveCredentialEditor(credentials_, record_.options, dialogParent)
+                         : tr("Credential editor unavailable.");
+    }
 
 private:
+    SessionProfileCredentialsProvider *credentialExtension() const
+    {
+        return qobject_cast<SessionProfileCredentialsProvider *>(dynamic_cast<QObject *>(selectedExtension()));
+    }
+
     SessionProfileProvider *selectedExtension() const
     {
         for (auto *provider : providers_) {
@@ -109,19 +124,24 @@ private:
     void rebuildFields()
     {
         edits_.clear();
+        credentials_ = nullptr;
         while (fields_->rowCount())
             fields_->removeRow(0);
         auto *extension = selectedExtension();
         if (!extension)
             return;
+        auto *ui = qobject_cast<SessionProfileUiProvider *>(dynamic_cast<QObject *>(extension));
+        const auto hints = ui ? ui->profileFieldHints() : SessionProfileFieldHints{};
         for (const auto &field : extension->profileFields()) {
             const QString value = record_.providerId == provider_->currentData().toString()
                 ? record_.options.value(field.key, field.defaultValue) : field.defaultValue;
-            auto *edit = new QLineEdit(value, this);
-            edit->setMaxLength(4096);
-            edit->setPlaceholderText(field.placeholder);
-            fields_->addRow(field.label + (field.required ? QStringLiteral(" *:") : QStringLiteral(":")), edit);
-            edits_.insert(field.key, edit);
+            const auto editor = addSessionProfileFieldEditor(fields_, field, hints.value(field.key), value, this, true);
+            edits_.insert(field.key, editor);
+        }
+        if (auto *credentialProvider = credentialExtension()) {
+            credentials_ = credentialProvider->createCredentialEditor(this);
+            if (credentials_)
+                fields_->addRow(credentials_);
         }
     }
 
@@ -133,10 +153,15 @@ private:
         candidate.providerId = provider_->currentData().toString();
         candidate.options.clear();
         for (auto it = edits_.cbegin(); it != edits_.cend(); ++it)
-            candidate.options.insert(it.key(), it.value()->text().trimmed());
+            candidate.options.insert(it.key(), it.value().value());
         QString problem = SavedConnections::validate({candidate});
         if (problem.isEmpty())
             problem = checkOptions(selectedExtension(), candidate.options);
+        if (problem.isEmpty() && credentials_) {
+            auto *extension = credentialExtension();
+            problem = extension ? extension->validateCredentialEditor(credentials_)
+                                : tr("Credential editor unavailable.");
+        }
         if (!problem.isEmpty()) {
             error_->setText(problem);
             return;
@@ -152,7 +177,8 @@ private:
     QComboBox *provider_ = nullptr;
     QFormLayout *fields_ = nullptr;
     QLabel *error_ = nullptr;
-    QHash<QString, QLineEdit *> edits_;
+    QHash<QString, SessionProfileFieldEditor> edits_;
+    QWidget *credentials_ = nullptr;
 };
 }
 
@@ -317,7 +343,15 @@ void SessionManagerPage::edit(bool existing)
         next[index] = record;
     else
         next.append(record);
-    commit(next, record.id);
+    if (commit(next, record.id)) {
+        const QString credentialError = dialog.saveCredentials(this);
+        if (!credentialError.isEmpty()) {
+            const QString message = tr("Connection settings were saved, but the password-store operation was not confirmed. Edit the connection to retry.")
+                + QStringLiteral("\n\n") + credentialError;
+            status_->setText(message);
+            QMessageBox::warning(this, tr("Password storage"), message);
+        }
+    }
 }
 
 void SessionManagerPage::removeSelected()

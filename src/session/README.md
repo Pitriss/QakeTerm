@@ -81,3 +81,17 @@ the URI in its command line. The unchanged proprietary VMRC client still needs
 the URI as its own launch argument. Other local processes with appropriate
 permissions may be able to observe the initial launcher/client arguments or
 D-Bus traffic; this is not a guarantee of system-wide ticket secrecy.
+
+## Optional RDP provider
+
+Enable `QAKETERM_BUILD_RDP_PROVIDER` to add FreeRDP 3/X11 remote desktop tabs
+and saved RDP connections. See [RDP provider](../providers/rdp/README.md) for
+runtime requirements, certificate policy and the initial integration limits.
+
+## VNC provider
+
+The optional native VNC module is built with
+`-DQAKETERM_BUILD_VNC_PROVIDER=ON` using pinned LibVNCClient source, with no
+external viewer. It implements the existing profile, UI-hints and transient
+credential interfaces. See [VNC provider](../providers/vnc/README.md) for
+build, separate installation, authentication and transport limitations.

@@ -145,3 +145,13 @@ if(BUILD_TESTING)
         set_tests_properties(qaketerm-session-router PROPERTIES TIMEOUT 25)
     endif()
 endif()
+
+option(QAKETERM_BUILD_RDP_PROVIDER "Build the optional FreeRDP X11 provider" OFF)
+if(QAKETERM_BUILD_RDP_PROVIDER)
+    add_subdirectory(providers/rdp)
+endif()
+
+option(QAKETERM_BUILD_VNC_PROVIDER "Build the optional native LibVNCClient provider" OFF)
+if(QAKETERM_BUILD_VNC_PROVIDER)
+    add_subdirectory(providers/vnc)
+endif()

@@ -176,8 +176,9 @@ GlobalShortcutManager::GlobalShortcutManager(QDBusConnection bus, QObject *paren
                      QStringLiteral("Activated"), this,
                      SLOT(handleActivated(QDBusObjectPath,QString,qulonglong,QVariantMap)));
         bus_.connect(kPortalService, kPortalPath, kGlobalShortcutsInterface,
-                     QStringLiteral("ShortcutsChanged"), this,
-                     SLOT(handleShortcutsChanged(QDBusObjectPath,QDBusArgument)));
+                     QStringLiteral("ShortcutsChanged"),
+                     QStringLiteral("oa(sa{sv})"), this,
+                     SLOT(handleShortcutsChanged(QDBusMessage)));
     }
 }
 
@@ -455,14 +456,24 @@ void GlobalShortcutManager::handleActivated(const QDBusObjectPath &sessionHandle
     }
 }
 
-void GlobalShortcutManager::handleShortcutsChanged(const QDBusObjectPath &sessionHandle,
-                                                       const QDBusArgument &shortcutArray)
+void GlobalShortcutManager::handleShortcutsChanged(const QDBusMessage &message)
 {
-    if (!portalRegistered_ || sessionHandle.path() != sessionHandle_.path()) {
+    // Complex D-Bus arrays arrive as QDBusArgument values, but QDBusArgument
+    // itself has no fixed wire signature and cannot be a typed slot parameter.
+    if (!portalRegistered_ || message.signature() != QStringLiteral("oa(sa{sv})")) {
+        return;
+    }
+    const auto arguments = message.arguments();
+    if (arguments.size() != 2 || !arguments.at(0).canConvert<QDBusObjectPath>()
+        || !arguments.at(1).canConvert<QDBusArgument>()) {
+        return;
+    }
+    const auto sessionHandle = arguments.at(0).value<QDBusObjectPath>();
+    if (sessionHandle.path() != sessionHandle_.path()) {
         return;
     }
 
-    QDBusArgument shortcuts = shortcutArray;
+    QDBusArgument shortcuts = arguments.at(1).value<QDBusArgument>();
     shortcuts.beginArray();
     bool shortcutBound = false;
     while (!shortcuts.atEnd()) {

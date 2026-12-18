@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QDBusArgument>
 #include <QDBusConnection>
+#include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QKeySequence>
 #include <QVariantMap>
@@ -37,8 +38,7 @@ private slots:
                          const QString &shortcutId,
                          qulonglong timestamp,
                          const QVariantMap &options);
-    void handleShortcutsChanged(const QDBusObjectPath &sessionHandle,
-                                const QDBusArgument &shortcuts);
+    void handleShortcutsChanged(const QDBusMessage &message);
     void handleSessionClosed(const QVariantMap &details);
 
 private:
