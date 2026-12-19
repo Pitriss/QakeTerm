@@ -8,7 +8,7 @@ add_library(qaketerm-rdp-provider MODULE
     RdpX11Host.h
 )
 target_include_directories(qaketerm-rdp-provider PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(qaketerm-rdp-provider PRIVATE Qt6::Widgets X11::xcb)
+target_link_libraries(qaketerm-rdp-provider PRIVATE Qt6::Widgets Qt6::DBus X11::xcb)
 set_target_properties(qaketerm-rdp-provider PROPERTIES
     AUTOMOC_PATH_PREFIX ON
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/session-providers")
@@ -32,7 +32,7 @@ if(BUILD_TESTING)
     set_tests_properties(qaketerm-rdp-field-editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     add_executable(qaketerm-rdp-credentials-test tst_rdp_credentials.cpp)
-    target_link_libraries(qaketerm-rdp-credentials-test PRIVATE Qt6::Widgets)
+    target_link_libraries(qaketerm-rdp-credentials-test PRIVATE Qt6::Widgets Qt6::DBus)
     set_target_properties(qaketerm-rdp-credentials-test PROPERTIES
         AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
     add_test(NAME qaketerm-rdp-credentials COMMAND qaketerm-rdp-credentials-test)

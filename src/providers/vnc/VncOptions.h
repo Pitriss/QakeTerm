@@ -36,7 +36,7 @@ inline QList<SessionProfileField> fields()
         {"host", tr("Host"), {}, tr("Hostname or IP address (without port)"), true},
         {"port", tr("TCP port"), "5900", tr("Actual TCP port; display :1 normally means 5901"), true},
         {"auth", tr("Authentication"), "password", {}, true},
-        {"viewOnly", tr("View only"), "off", {}, false},
+        {"view-only", tr("View only"), "off", {}, false},
         {"clipboard", tr("Clipboard"), "off", {}, false},
         {"scale", tr("Display"), "fit", {}, true}
     };
@@ -48,7 +48,7 @@ inline SessionProfileFieldHints hints()
         {"port", {Kind::Integer, {}, 1, 65535}},
         {"auth", {Kind::Radio, {{"password", tr("VNC password")}, {"none", tr("No authentication")}}, 0, 0,
             tr("Classic VNC is unencrypted. Use a trusted network or an SSH/VPN tunnel.")}},
-        {"viewOnly", {Kind::CheckBox}},
+        {"view-only", {Kind::CheckBox}},
         {"clipboard", {Kind::CheckBox, {}, 0, 0, tr("Enable explicit text clipboard transfers; disabled in view-only mode.")}},
         {"scale", {Kind::Radio, {{"fit", tr("Fit to window")}, {"original", tr("Original size (1:1)")}}}}
     };
@@ -87,7 +87,7 @@ inline QString parse(const SessionProfileOptions &options, Connection &out)
         value = s == "on";
         return value || s == "off";
     };
-    if (!readBool("viewOnly", c.viewOnly) || !readBool("clipboard", c.clipboard))
+    if (!readBool("view-only", c.viewOnly) || !readBool("clipboard", c.clipboard))
         return tr("Invalid checkbox value.");
     out = c;
     return {};

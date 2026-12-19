@@ -58,7 +58,7 @@ inline QString lookup(const RdpOptions::Connection &connection, QWidget *parent)
 
 inline QString storageError()
 {
-    return QObject::tr("The password store did not complete the request. Install libsecret-tools and unlock or configure a Secret Service provider (for example KeePassXC). No plaintext fallback is used.");
+    return QObject::tr("The password store did not complete the request. Start and unlock a Secret Service provider (for example KeePassXC). secret-tool is optional; no plaintext file fallback is used.");
 }
 
 // Transient controls only: no password field is declared in RdpProfileFields.
@@ -97,7 +97,7 @@ public:
             remember_->setEnabled(false);
             if (forget_)
                 forget_->setEnabled(false);
-            auto *missing = new QLabel(tr("Install libsecret-tools to enable saved passwords."), this);
+            auto *missing = new QLabel(tr("Secret Service is unavailable. Start KeePassXC and enable its Secret Service integration."), this);
             missing->setWordWrap(true);
             form->addRow(missing);
         }
@@ -128,7 +128,7 @@ public:
         if (profile_ && !empty && !remember())
             return tr("Enable Remember password to store the entered password, or clear the password field.");
         if ((forget() || (!empty && remember())) && !SessionSecretStore::available())
-            return tr("Install libsecret-tools to use the password store.");
+            return tr("Start and unlock a Secret Service provider such as KeePassXC.");
         return {};
     }
 

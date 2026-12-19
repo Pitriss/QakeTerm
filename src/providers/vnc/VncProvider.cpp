@@ -33,7 +33,7 @@ namespace {
 
 QString storageError()
 {
-    return VncOptions::tr("The password store did not complete the request. Install libsecret-tools and configure or unlock a Secret Service provider (e.g. KeePassXC). No plaintext fallback is used.");
+    return VncOptions::tr("The password store did not complete the request. Start and unlock a Secret Service provider (e.g. KeePassXC). secret-tool is optional; no plaintext file fallback is used.");
 }
 bool savePassword(const VncOptions::Connection &c, const QString &password, QWidget *parent)
 {
@@ -55,22 +55,25 @@ public:
         password_->setPlaceholderText(profile ? tr("Leave empty to keep stored password")
                                               : tr("VNC password (up to 8 UTF-8 bytes)"));
         form->addRow(tr("Password:"), password_);
+        password_->setToolTip(tr("Classic VNC passwords are limited to eight UTF-8 bytes."));
         remember_ = new QCheckBox(tr("Remember password"), this);
         remember_->setObjectName("vncRememberPassword");
+        remember_->setToolTip(tr("Store the password in Secret Service, never in connections.json."));
         remember_->setEnabled(SessionSecretStore::available());
         form->addRow(remember_);
         if (profile) {
             forget_ = new QCheckBox(tr("Remove stored password on Save"), this);
             forget_->setObjectName("vncForgetPassword");
+            forget_->setToolTip(tr("Remove the shared Secret Service credential for this host and port."));
             forget_->setEnabled(SessionSecretStore::available());
             form->addRow(forget_);
         }
-        auto *note = new QLabel(tr("Classic VNC uses at most eight password bytes. Stored credentials are shared by profiles for the same host and port. Passwords are never stored in profiles."), this);
-        if (!SessionSecretStore::available())
-            note->setText(note->text() + tr(" Install libsecret-tools to enable saved passwords."));
-        note->setWordWrap(true);
-        note->setTextFormat(Qt::PlainText);
-        form->addRow(note);
+        if (!SessionSecretStore::available()) {
+            auto *missing = new QLabel(tr("Secret Service unavailable."), this);
+            missing->setToolTip(tr("Start KeePassXC, unlock its database and enable Secret Service integration."));
+            missing->setTextFormat(Qt::PlainText);
+            form->addRow(missing);
+        }
     }
     ~CredentialEditor() override { password_->clear(); }
     QString takePassword()

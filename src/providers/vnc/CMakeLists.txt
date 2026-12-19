@@ -43,7 +43,7 @@ endfunction()
 qaketerm_add_bundled_vnc()
 
 add_library(qaketerm-vnc-provider MODULE VncProvider.cpp VncWorker.cpp VncWorker.h VncOptions.h VncInput.h)
-target_link_libraries(qaketerm-vnc-provider PRIVATE Qt6::Widgets Qt6::Network Threads::Threads vncclient)
+target_link_libraries(qaketerm-vnc-provider PRIVATE Qt6::Widgets Qt6::DBus Qt6::Network Threads::Threads vncclient)
 set_target_properties(qaketerm-vnc-provider PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON

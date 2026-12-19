@@ -119,8 +119,9 @@ esac
     qualified.insert(QStringLiteral("password"), synthetic);
     check(!RdpOptions::parse(qualified, other).isEmpty(), "profile rejects password option");
     qputenv("PATH", directory.filePath(QStringLiteral("missing")).toUtf8());
-    check(!SessionSecretStore::available(), "missing helper detected");
+    qputenv("QAKETERM_TEST_DISABLE_SECRET_SERVICE", "1");
+    check(!SessionSecretStore::available(), "all password-store backends disabled");
     check(!RdpCredentials::store(connection, synthetic, &parent), "no plaintext fallback");
-    check(RdpCredentials::lookup(connection, &parent).isEmpty(), "missing helper permits manual entry");
+    check(RdpCredentials::lookup(connection, &parent).isEmpty(), "missing store permits manual entry");
     return failures ? 1 : 0;
 }

@@ -25,7 +25,7 @@ private:
     void rebuild(const QString &selectId = {});
     void updateButtons();
     void reload();
-    void edit(bool existing);
+    void edit(bool existing, bool duplicate = false);
     void removeSelected();
     void openSelected();
     bool commit(const QList<SavedConnection> &next, const QString &selectId = {});
@@ -39,6 +39,7 @@ private:
     QLabel *status_ = nullptr;
     QPushButton *new_ = nullptr;
     QPushButton *edit_ = nullptr;
+    QPushButton *duplicate_ = nullptr;
     QPushButton *remove_ = nullptr;
     QPushButton *open_ = nullptr;
     bool writable_ = false;

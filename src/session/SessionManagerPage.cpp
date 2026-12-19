@@ -50,9 +50,12 @@ class ConnectionDialog final : public QDialog
 {
 public:
     ConnectionDialog(const QList<SessionProvider *> &providers, const SavedConnection *existing,
-                     QWidget *parent) : QDialog(parent), providers_(providers)
+                     QWidget *parent, bool duplicate = false)
+        : QDialog(parent), providers_(providers)
     {
-        setWindowTitle(existing ? tr("Edit saved connection") : tr("New saved connection"));
+        setWindowTitle(existing ? (duplicate ? tr("Duplicate saved connection")
+                                             : tr("Edit saved connection"))
+                                : tr("New saved connection"));
         resize(620, 280);
         if (existing)
             record_ = *existing;
@@ -76,8 +79,8 @@ public:
         layout->addLayout(form);
         fields_ = new QFormLayout;
         layout->addLayout(fields_);
-        auto *note = new QLabel(tr("Only non-secret connection settings are written to connections.json. Dedicated password fields use the system password store. Do not enter passwords, private keys or temporary VMware URLs in other fields."), this);
-        note->setWordWrap(true);
+        auto *note = new QLabel(tr("Secrets are stored separately from connections.json."), this);
+        note->setToolTip(tr("Use dedicated password fields for credentials. Do not put passwords, private keys or temporary VMware URLs in ordinary profile fields."));
         note->setTextFormat(Qt::PlainText);
         layout->addWidget(note);
         error_ = new QLabel(this);
@@ -191,10 +194,11 @@ SessionManagerPage::SessionManagerPage(const QString &path, const QList<SessionP
     auto *buttons = new QHBoxLayout;
     new_ = new QPushButton(tr("New..."), this);
     edit_ = new QPushButton(tr("Edit..."), this);
+    duplicate_ = new QPushButton(tr("Duplicate..."), this);
     remove_ = new QPushButton(tr("Remove"), this);
     open_ = new QPushButton(tr("Open"), this);
     auto *refresh = new QPushButton(tr("Reload"), this);
-    for (auto *button : {new_, edit_, remove_, open_, refresh})
+    for (auto *button : {new_, edit_, duplicate_, remove_, open_, refresh})
         buttons->addWidget(button);
     buttons->addStretch(1);
     layout->addLayout(buttons);
@@ -214,6 +218,7 @@ SessionManagerPage::SessionManagerPage(const QString &path, const QList<SessionP
     layout->addWidget(status_);
     connect(new_, &QPushButton::clicked, this, [this] { edit(false); });
     connect(edit_, &QPushButton::clicked, this, [this] { edit(true); });
+    connect(duplicate_, &QPushButton::clicked, this, [this] { edit(true, true); });
     connect(remove_, &QPushButton::clicked, this, [this] { removeSelected(); });
     connect(open_, &QPushButton::clicked, this, [this] { openSelected(); });
     connect(refresh, &QPushButton::clicked, this, [this] { reload(); });
@@ -277,6 +282,7 @@ void SessionManagerPage::updateButtons()
     const bool usable = selected && profileExtension(providerFor(connections_.at(index).providerId));
     new_->setEnabled(writable_ && canCreate);
     edit_->setEnabled(writable_ && usable);
+    duplicate_->setEnabled(writable_ && usable);
     remove_->setEnabled(writable_ && selected);
     open_->setEnabled(writable_ && usable);
 }
@@ -311,35 +317,55 @@ bool SessionManagerPage::commit(const QList<SavedConnection> &next, const QStrin
     return true;
 }
 
-void SessionManagerPage::edit(bool existing)
+void SessionManagerPage::edit(bool existing, bool duplicate)
 {
     if (!writable_)
         return;
     const int index = existing ? selectedIndex() : -1;
     if (existing && index < 0)
         return;
+    SavedConnection duplicateRecord;
     if (existing) {
         const auto &current = connections_.at(index);
         auto *extension = profileExtension(providerFor(current.providerId));
         if (!extension)
             return;
+        if (duplicate) {
+            duplicateRecord = current;
+            duplicateRecord.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            const QString originalName = current.name;
+            QString candidate = tr("%1 (copy)").arg(originalName);
+            int suffix = 2;
+            for (;;) {
+                bool used = false;
+                for (const auto &connection : connections_)
+                    used = used || (connection.group == current.group && connection.name == candidate);
+                if (!used)
+                    break;
+                candidate = tr("%1 (copy %2)").arg(originalName).arg(suffix++);
+            }
+            duplicateRecord.name = candidate;
+        }
         // Do not discard fields from a newer provider when editing with an old one.
         QSet<QString> keys;
         for (const auto &field : extension->profileFields())
             keys.insert(field.key);
         for (auto it = current.options.cbegin(); it != current.options.cend(); ++it) {
             if (!keys.contains(it.key())) {
-                QMessageBox::warning(this, tr("Cannot edit connection"), tr("Unknown saved option. Update the provider first."));
+                QMessageBox::warning(this, duplicate ? tr("Cannot duplicate connection")
+                                                     : tr("Cannot edit connection"),
+                                     tr("Unknown saved option. Update the provider first."));
                 return;
             }
         }
     }
-    ConnectionDialog dialog(providers_, existing ? &connections_.at(index) : nullptr, this);
+    const SavedConnection *source = duplicate ? &duplicateRecord : (existing ? &connections_.at(index) : nullptr);
+    ConnectionDialog dialog(providers_, source, this, duplicate);
     if (dialog.exec() != QDialog::Accepted)
         return;
     auto next = connections_;
     const SavedConnection record = dialog.record();
-    if (existing)
+    if (existing && !duplicate)
         next[index] = record;
     else
         next.append(record);

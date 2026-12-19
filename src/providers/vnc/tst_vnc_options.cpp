@@ -22,7 +22,7 @@ int main(int argc, char **argv)
     check(c.host == "example.com" && c.port == 5900 && c.fit && c.passwordAuth
         && !c.viewOnly && !c.clipboard, "defaults");
     auto key = credentialKey(c, "/config");
-    check(parse({{"host", "example.com"}, {"viewOnly", "on"}, {"scale", "original"}}, c).isEmpty()
+    check(parse({{"host", "example.com"}, {"view-only", "on"}, {"scale", "original"}}, c).isEmpty()
         && c.viewOnly && !c.fit && key == credentialKey(c, "/config"), "nonsecret preferences don't change credential key");
     check(credentialKey(c, "/other") != key, "configuration scope separation");
     check(parse({{"host", "[::1]"}, {"port", "5901"}, {"auth", "none"}}, c).isEmpty()
@@ -36,11 +36,13 @@ int main(int argc, char **argv)
     check(!validPassword(QString(5, QChar(0x010d))), "UTF-8 byte limit");
     QWidget parent;
     const auto allHints = hints();
+    const QRegularExpression savedKeyPattern(QStringLiteral("^[a-z][a-z0-9._-]{0,63}$"));
     for (const auto &field : fields()) {
+        check(savedKeyPattern.match(field.key).hasMatch(), "profile key is valid for connections.json");
         auto editor = makeSessionProfileFieldEditor(field, allHints.value(field.key), field.defaultValue, &parent);
         check(editor.value() == field.defaultValue, "default editor roundtrip");
         check(field.key != "password", "password is not a profile field");
-        if (field.key == "viewOnly" || field.key == "clipboard")
+        if (field.key == "view-only" || field.key == "clipboard")
             check(qobject_cast<QCheckBox *>(editor.widget) != nullptr, "boolean uses checkbox");
         if (field.key == "port")
             check(qobject_cast<QSpinBox *>(editor.widget) != nullptr, "port uses spin box");
