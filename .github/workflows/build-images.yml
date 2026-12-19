@@ -50,6 +50,7 @@ jobs:
           else
             context=$(mktemp -d "$RUNNER_TEMP/qaketerm-image.XXXXXX")
             cp packaging/Dockerfile.build "$context/Dockerfile"
+            cp packaging/libvncserver.conf "$context/libvncserver.conf"
             cp debian/control "$context/control"
             docker build --pull --no-cache --build-arg "BASE_IMAGE=$base" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
@@ -64,6 +65,7 @@ jobs:
             command -v cmake
             command -v ccache
             command -v dpkg-buildpackage
+            test -f /opt/qaketerm/libvncserver-src/CMakeLists.txt
             dpkg-checkbuilddeps /ci-control
           ' bash debian13 "$ARCH"
           if [[ "$publish" == true ]]; then

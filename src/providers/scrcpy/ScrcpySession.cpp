@@ -53,30 +53,9 @@ ScrcpySession::ScrcpySession(QString scrcpyPath, QString adbPath, QString serial
     setWindowTitle(title);
 
     auto *central = this;
-    auto *rootLayout = new QVBoxLayout(this);
+    auto *rootLayout = new QHBoxLayout(this);
     rootLayout->setContentsMargins(8, 8, 8, 8);
-    rootLayout->setSpacing(6);
-
-    auto *controls = new QHBoxLayout;
-    m_startButton = new QPushButton(QStringLiteral("Start scrcpy"), central);
-    m_stopButton = new QPushButton(QStringLiteral("Stop scrcpy"), central);
-    m_stopButton->setEnabled(false);
-    controls->addWidget(m_startButton);
-    controls->addWidget(m_stopButton);
-    m_screenOffButton = new QPushButton(QStringLiteral("Display off"), central);
-    m_screenOnButton = new QPushButton(QStringLiteral("Display on"), central);
-    m_audioButton = new QPushButton(QStringLiteral("Audio: Off"), central);
-    m_screenOffButton->setEnabled(false);
-    m_screenOnButton->setEnabled(false);
-    m_audioButton->setEnabled(false);
-    m_screenOffButton->setToolTip(QStringLiteral("Turn the Android display off while keeping mirroring active."));
-    m_screenOnButton->setToolTip(QStringLiteral("Turn the Android display back on."));
-    m_audioButton->setToolTip(QStringLiteral("Start or stop independent audio forwarding without restarting the video."));
-    controls->addWidget(m_screenOffButton);
-    controls->addWidget(m_screenOnButton);
-    controls->addWidget(m_audioButton);
-    controls->addStretch(1);
-    rootLayout->addLayout(controls);
+    rootLayout->setSpacing(8);
 
     m_videoHost = new QWidget(central);
     m_videoHost->setObjectName(QStringLiteral("scrcpyVideoHost"));
@@ -94,11 +73,39 @@ ScrcpySession::ScrcpySession(QString scrcpyPath, QString adbPath, QString serial
     videoLayout->addWidget(m_placeholder);
     rootLayout->addWidget(m_videoHost, 1);
 
-    m_status = new QLabel(QStringLiteral("Stopped"), central);
+    auto *controlPanel = new QWidget(central);
+    controlPanel->setObjectName(QStringLiteral("scrcpyControlPanel"));
+    controlPanel->setMinimumWidth(170);
+    controlPanel->setMaximumWidth(240);
+    auto *controls = new QVBoxLayout(controlPanel);
+    controls->setContentsMargins(0, 0, 0, 0);
+    controls->setSpacing(6);
+    m_startButton = new QPushButton(QStringLiteral("Start scrcpy"), controlPanel);
+    m_stopButton = new QPushButton(QStringLiteral("Stop scrcpy"), controlPanel);
+    m_stopButton->setEnabled(false);
+    m_screenOffButton = new QPushButton(QStringLiteral("Display off"), controlPanel);
+    m_screenOnButton = new QPushButton(QStringLiteral("Display on"), controlPanel);
+    m_audioButton = new QPushButton(QStringLiteral("Audio: Off"), controlPanel);
+    m_screenOffButton->setEnabled(false);
+    m_screenOnButton->setEnabled(false);
+    m_audioButton->setEnabled(false);
+    m_screenOffButton->setToolTip(QStringLiteral("Turn the Android display off while keeping mirroring active."));
+    m_screenOnButton->setToolTip(QStringLiteral("Turn the Android display back on."));
+    m_audioButton->setToolTip(QStringLiteral("Start or stop independent audio forwarding without restarting the video."));
+    controls->addWidget(m_startButton);
+    controls->addWidget(m_stopButton);
+    controls->addSpacing(4);
+    controls->addWidget(m_screenOffButton);
+    controls->addWidget(m_screenOnButton);
+    controls->addWidget(m_audioButton);
+    controls->addStretch(1);
+
+    m_status = new QLabel(QStringLiteral("Stopped"), controlPanel);
     m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_status->setTextFormat(Qt::PlainText);
     m_status->setWordWrap(true);
-    rootLayout->addWidget(m_status);
+    controls->addWidget(m_status);
+    rootLayout->addWidget(controlPanel);
 
     // A windowless audio-only session has its own lifecycle. Never restart
     // or reparent the video client when changing audio playback.

@@ -24,7 +24,7 @@ ci_image_ref() {
     local root digest owner base
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
     base=$(ci_base_image debian13) || return
-    digest=$(cd "$root" && { printf 'BASE_IMAGE=%s\n' "$base"; sha256sum packaging/Dockerfile.build debian/control; } | sha256sum | cut -d' ' -f1) || return
+    digest=$(cd "$root" && { printf 'BASE_IMAGE=%s\n' "$base"; sha256sum packaging/Dockerfile.build packaging/libvncserver.conf debian/control; } | sha256sum | cut -d' ' -f1) || return
     [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { ci_die 'Invalid build recipe digest'; return 1; }
     owner=${GITHUB_REPOSITORY_OWNER:-Pitriss}
     owner=${owner,,}

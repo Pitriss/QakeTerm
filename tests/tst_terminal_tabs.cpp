@@ -367,6 +367,29 @@ private slots:
         QCOMPARE(tabs.widget(2), firstPage);
     }
 
+    void veryLongTabTitlesDoNotExpandNavigation()
+    {
+        TerminalTabWidget tabs;
+        tabs.setDocumentMode(true);
+        const QString longTitle = QStringLiteral("Motorola moto g84 5G (USB-serial-with-an-absurdly-long-device-name-that-keeps-going-and-going)");
+        tabs.addTab(new QWidget, longTitle);
+        tabs.addTab(new QWidget, QStringLiteral("Shell"));
+        tabs.resize(900, 520);
+        tabs.show();
+        QTabBar *bar = tabs.nativeTabBar();
+        QVERIFY(bar);
+        QCOMPARE(bar->elideMode(), Qt::ElideMiddle);
+
+        tabs.setTabPosition(QTabWidget::South);
+        QCoreApplication::processEvents();
+        QVERIFY2(bar->tabRect(0).width() <= 320, "horizontal tab title was not capped");
+
+        tabs.setTabPosition(QTabWidget::West);
+        QCoreApplication::processEvents();
+        QVERIFY2(bar->tabRect(0).height() <= 320, "vertical tab title was not capped");
+        QCOMPARE(tabs.tabText(0), longTitle);
+    }
+
     void closeButtonUsesActiveStyleMetrics()
     {
         FixedCloseMetricStyle customStyle;

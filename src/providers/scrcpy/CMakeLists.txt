@@ -1,13 +1,34 @@
 find_package(X11 REQUIRED COMPONENTS Xtst xcb)
+find_package(Qt6 6.6 REQUIRED COMPONENTS Network)
+find_package(LibArchive REQUIRED)
+
+file(STRINGS "${PROJECT_SOURCE_DIR}/packaging/scrcpy-runtime.conf" _scrcpy_runtime_lines
+    REGEX "^(SCRCPY_VERSION|SCRCPY_RUNTIME_REVISION|SCRCPY_OFFICIAL_LINUX_AMD64_SHA256)=")
+foreach(_line IN LISTS _scrcpy_runtime_lines)
+    if(_line MATCHES "^([^=]+)=(.*)$")
+        set(${CMAKE_MATCH_1} "${CMAKE_MATCH_2}")
+    endif()
+endforeach()
+foreach(_required SCRCPY_VERSION SCRCPY_RUNTIME_REVISION SCRCPY_OFFICIAL_LINUX_AMD64_SHA256)
+    if(NOT DEFINED ${_required})
+        message(FATAL_ERROR "Missing ${_required} in packaging/scrcpy-runtime.conf")
+    endif()
+endforeach()
 
 add_library(qaketerm-scrcpy-provider MODULE
     ScrcpyProvider.cpp
     ScrcpySession.cpp
     ScrcpySession.h
     ScrcpyDevices.h
+    ScrcpyRuntime.cpp
+    ScrcpyRuntime.h
 )
+target_compile_definitions(qaketerm-scrcpy-provider PRIVATE
+    QAKETERM_SCRCPY_VERSION="${SCRCPY_VERSION}"
+    QAKETERM_SCRCPY_RUNTIME_REVISION="${SCRCPY_RUNTIME_REVISION}"
+    QAKETERM_SCRCPY_OFFICIAL_AMD64_SHA256="${SCRCPY_OFFICIAL_LINUX_AMD64_SHA256}")
 target_link_libraries(qaketerm-scrcpy-provider PRIVATE
-    Qt6::Widgets X11::X11 X11::Xtst X11::xcb)
+    Qt6::Widgets Qt6::Network LibArchive::LibArchive X11::X11 X11::Xtst X11::xcb)
 set_target_properties(qaketerm-scrcpy-provider PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/session-providers")
 

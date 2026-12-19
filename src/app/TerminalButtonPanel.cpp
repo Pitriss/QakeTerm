@@ -8,6 +8,7 @@
 #include <QDrag>
 #include <QDropEvent>
 #include <QEvent>
+#include <QFontMetrics>
 #include <QIcon>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -25,6 +26,11 @@
 namespace {
 
 constexpr auto TabIndexMimeType = "application/x-qaketerm-tab-index";
+
+int maximumTabLabelExtent(const QFontMetrics &metrics)
+{
+    return qBound(160, metrics.averageCharWidth() * 28, 260);
+}
 
 bool isMovableTabMime(const QMimeData *mime, const TerminalTabWidget *tabs)
 {
@@ -72,7 +78,18 @@ public:
     {
         fullText_ = text;
         setText(text);
+        setAccessibleName(text);
         update();
+    }
+
+    QSize sizeHint() const override
+    {
+        QSize size = QToolButton::sizeHint();
+        // Preserve the full semantic label while preventing a long session
+        // title from inflating the preferred width of the whole button panel.
+        // paintEvent() still elides the visible text to the actual row width.
+        size.setWidth(qMin(size.width(), maximumTabLabelExtent(fontMetrics())));
+        return size;
     }
 
     QToolButton *closeButton() const

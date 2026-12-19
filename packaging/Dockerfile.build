@@ -3,13 +3,22 @@ FROM ${BASE_IMAGE}
 ARG DEBIAN_FRONTEND=noninteractive
 ENV LANG=C.UTF-8 LC_ALL=C.UTF-8 QT_QPA_PLATFORM=offscreen
 COPY control /tmp/qaketerm-control
+COPY libvncserver.conf /tmp/qaketerm-libvncserver.conf
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        build-essential cmake debhelper fakeroot ccache ca-certificates git pkgconf \
        qt6-base-dev libqtermwidget-dev libx11-dev libx11-xcb-dev libxcb1-dev \
-       libxtst-dev zlib1g-dev xvfb xauth libutf8proc-dev \
+       libxtst-dev libarchive-dev zlib1g-dev xvfb xauth libutf8proc-dev \
     && dpkg-checkbuilddeps /tmp/qaketerm-control \
-    && rm -f /tmp/qaketerm-control \
+    && . /tmp/qaketerm-libvncserver.conf \
+    && mkdir -p /opt/qaketerm/libvncserver-src \
+    && git -C /opt/qaketerm/libvncserver-src init -q \
+    && git -C /opt/qaketerm/libvncserver-src remote add origin "$LIBVNCSERVER_REPOSITORY" \
+    && git -C /opt/qaketerm/libvncserver-src fetch -q --depth 1 origin "$LIBVNCSERVER_COMMIT" \
+    && git -C /opt/qaketerm/libvncserver-src checkout -q --detach FETCH_HEAD \
+    && test "$(git -C /opt/qaketerm/libvncserver-src rev-parse HEAD)" = "$LIBVNCSERVER_COMMIT" \
+    && rm -rf /opt/qaketerm/libvncserver-src/.git \
+    && rm -f /tmp/qaketerm-control /tmp/qaketerm-libvncserver.conf \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build/qaketerm

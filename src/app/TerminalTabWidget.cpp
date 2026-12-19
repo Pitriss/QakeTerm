@@ -26,6 +26,11 @@
 
 namespace {
 
+int maximumTabLabelExtent(const QFontMetrics &metrics)
+{
+    return qBound(160, metrics.averageCharWidth() * 28, 260);
+}
+
 class TabCloseButton final : public QAbstractButton
 {
 public:
@@ -383,6 +388,11 @@ protected:
         QStyleOptionTab option;
         initStyleOption(&option, index);
         const bool verticalLabels = isVerticalTabShape();
+        const int maximumLabelExtent = maximumTabLabelExtent(fontMetrics());
+        if (verticalLabels)
+            size.setHeight(qMin(size.height(), maximumLabelExtent));
+        else
+            size.setWidth(qMin(size.width(), maximumLabelExtent));
         const int spacingMetric = style()->pixelMetric(
             verticalLabels ? QStyle::PM_TabBarTabVSpace : QStyle::PM_TabBarTabHSpace,
             &option, this);
@@ -598,6 +608,7 @@ TerminalTabWidget::TerminalTabWidget(QWidget *parent)
 {
     tabBar_ = new MiddleClickTabBar(
         [this](int index) { emit tabCloseRequested(index); }, this);
+    tabBar_->setElideMode(Qt::ElideMiddle);
     setTabBar(tabBar_);
     connect(tabBar_, &QTabBar::tabMoved, this, [this](int, int) {
         if (restoringPinnedPage_) {

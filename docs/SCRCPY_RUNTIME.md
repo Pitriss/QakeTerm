@@ -38,8 +38,17 @@ does not copy the x86_64 Android platform-tools payload into the arm64 archive.
 The resulting ELF architecture and shared-library resolution are checked before
 an archive is published.
 
-The QakeTerm provider UI should treat the managed runtime as one selectable
-source. On amd64 it may additionally offer the official Genymobile Linux build;
-on arm64 that choice remains unavailable until upstream publishes a matching
-Linux arm64 artifact. Custom and system executable choices remain independent
-of managed runtime releases.
+The scrcpy connection dialog offers four runtime sources: QakeTerm managed,
+official Genymobile (amd64 only), system and custom. Managed and official
+archives are stored below `${XDG_DATA_HOME:-~/.local/share}/qaketerm/tools/scrcpy/`;
+they never require root access. Downloads are HTTPS-only and SHA-256 verified.
+Archive extraction rejects absolute paths, `..`, links and special files before
+activating a new runtime. The provider always uses the system `adb` (or an
+explicit `ADB` environment override), including when the official amd64 archive
+contains its own adb copy.
+
+Saved sessions follow the globally selected runtime for managed, official and
+system sources, so a runtime update does not require editing every saved
+connection. Only the Custom source stores an executable path override in the
+saved connection. `QAKETERM_SCRCPY_PATH` remains a development/operator override
+and takes precedence over the UI selection.

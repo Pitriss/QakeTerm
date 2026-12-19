@@ -2,6 +2,7 @@
 #include "../../session/SessionProfileProvider.h"
 #include "../../session/SessionQuickSave.h"
 #include "ScrcpyDevices.h"
+#include "ScrcpyRuntime.h"
 #include "ScrcpySession.h"
 
 #include <QComboBox>
@@ -25,38 +26,6 @@
 #include <QVBoxLayout>
 
 namespace {
-QString preferredScrcpyPath()
-{
-    const QString configured = qEnvironmentVariable("QAKETERM_SCRCPY_PATH");
-    if (!configured.isEmpty())
-        return configured;
-    QSettings settings;
-    return settings.value(QStringLiteral("providers/scrcpy/executable"),
-        QStandardPaths::findExecutable(QStringLiteral("scrcpy"))).toString();
-}
-
-QString executablePath(const QString &input)
-{
-    const QString value = input.trimmed();
-    if (value.isEmpty()) {
-        return {};
-    }
-    const QString path = value.contains(QLatin1Char('/'))
-        ? QFileInfo(value).absoluteFilePath() : QStandardPaths::findExecutable(value);
-    const QFileInfo info(path);
-    return info.isFile() && info.isExecutable() ? info.absoluteFilePath() : QString();
-}
-
-QString adbForScrcpy(const QString &scrcpy)
-{
-    const QString configured = qEnvironmentVariable("ADB");
-    if (!configured.isEmpty()) {
-        return executablePath(configured);
-    }
-    const QString sibling = executablePath(QFileInfo(scrcpy).absoluteDir().filePath(QStringLiteral("adb")));
-    return sibling.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("adb")) : sibling;
-}
-
 class DeviceDialog final : public QDialog
 {
 public:
@@ -68,14 +37,9 @@ public:
         auto *layout = new QVBoxLayout(this);
         auto *form = new QFormLayout;
         QSettings settings;
-        const QString preferred = preferredScrcpyPath();
         lastSerial_ = settings.value(QStringLiteral("providers/scrcpy/serial")).toString();
-        path_ = new QLineEdit(preferred, this);
-        auto *pathRow = new QHBoxLayout;
-        browse_ = new QPushButton(tr("Browse..."), this);
-        pathRow->addWidget(path_);
-        pathRow->addWidget(browse_);
-        form->addRow(tr("scrcpy executable:"), pathRow);
+        runtime_ = new ScrcpyRuntimeSelector(this);
+        form->addRow(tr("scrcpy runtime:"), runtime_);
         devices_ = new QComboBox(this);
         auto *deviceRow = new QHBoxLayout;
         refresh_ = new QPushButton(tr("Refresh devices"), this);
@@ -96,17 +60,12 @@ public:
         layout->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-        connect(browse_, &QPushButton::clicked, this, [this] {
-            const QString selected = QFileDialog::getOpenFileName(this, tr("Select scrcpy executable"), path_->text());
-            if (!selected.isEmpty()) {
-                path_->setText(selected);
-                refreshDevices();
-            }
-        });
-        connect(path_, &QLineEdit::textChanged, this, [this] {
+        runtime_->setChangedCallback([this] {
             devices_->clear();
+            resolvedScrcpy_.clear();
+            resolvedAdb_.clear();
             ok_->setEnabled(false);
-            status_->setText(tr("Refresh devices after changing the executable."));
+            status_->setText(tr("Refresh devices after changing the scrcpy runtime."));
         });
         connect(devices_, &QComboBox::currentIndexChanged, this, [this] { updateOk(); });
         connect(refresh_, &QPushButton::clicked, this, [this] { refreshDevices(); });
@@ -171,6 +130,8 @@ public:
     QString adb() const { return resolvedAdb_; }
     QString serial() const { return devices_->currentData().toString(); }
     QString modelTitle() const { return devices_->currentText(); }
+    QString profileExecutable() const { return runtime_->profileExecutable(); }
+    void saveRuntimeSettings() const { runtime_->saveSettings(); }
     bool saveRequested() const { return quickSave_->requested(); }
     QString saveGroup() const { return quickSave_->group(); }
 
@@ -189,20 +150,19 @@ private:
         }
         devices_->clear();
         ok_->setEnabled(false);
-        resolvedScrcpy_ = executablePath(path_->text());
+        resolvedScrcpy_ = runtime_->executable();
         resolvedAdb_.clear();
         if (resolvedScrcpy_.isEmpty()) {
-            status_->setText(tr("Choose an executable scrcpy binary."));
+            status_->setText(tr("Choose or download a scrcpy runtime first."));
             return;
         }
-        resolvedAdb_ = adbForScrcpy(resolvedScrcpy_);
+        resolvedAdb_ = ScrcpyRuntime::systemAdb();
         if (resolvedAdb_.isEmpty()) {
-            status_->setText(tr("ADB not found beside scrcpy, in ADB or in PATH."));
+            status_->setText(tr("System ADB was not found. Install the adb package or set ADB."));
             return;
         }
         timedOut_ = false;
-        path_->setEnabled(false);
-        browse_->setEnabled(false);
+        runtime_->setEnabled(false);
         refresh_->setEnabled(false);
         status_->setText(tr("Discovering ADB devices..."));
         process_->setProgram(resolvedAdb_);
@@ -214,18 +174,16 @@ private:
     void finishRefresh(const QString &message)
     {
         timeout_->stop();
-        path_->setEnabled(true);
-        browse_->setEnabled(true);
+        runtime_->setEnabled(true);
         refresh_->setEnabled(true);
         status_->setText(message);
         updateOk();
     }
 
     QSet<QString> inUse_;
-    QLineEdit *path_ = nullptr;
+    ScrcpyRuntimeSelector *runtime_ = nullptr;
     QComboBox *devices_ = nullptr;
     QLabel *status_ = nullptr;
-    QPushButton *browse_ = nullptr;
     QPushButton *refresh_ = nullptr;
     QPushButton *ok_ = nullptr;
     QProcess *process_ = nullptr;
@@ -253,8 +211,8 @@ public:
         return {{QStringLiteral("serial"), tr("ADB serial"),
                  settings.value(QStringLiteral("providers/scrcpy/serial")).toString(),
                  tr("Serial from adb devices -l"), true},
-                {QStringLiteral("executable"), tr("scrcpy executable"), preferredScrcpyPath(),
-                 tr("Empty = use the configured default"), false}};
+                {QStringLiteral("executable"), tr("scrcpy executable override"), {},
+                 tr("Empty = use the globally selected scrcpy runtime"), false}};
     }
 
     QString validateProfile(const SessionProfileOptions &options) const override
@@ -285,14 +243,15 @@ public:
         }
         const QString serial = options.value(QStringLiteral("serial"));
         const QString configured = options.value(QStringLiteral("executable"));
-        const QString scrcpy = executablePath(configured.isEmpty() ? preferredScrcpyPath() : configured);
+        const QString scrcpy = configured.isEmpty() ? ScrcpyRuntime::selectedExecutable()
+                                                    : ScrcpyRuntime::executablePath(configured);
         if (scrcpy.isEmpty()) {
-            if (error) *error = tr("The saved scrcpy executable is unavailable. Edit the connection.");
+            if (error) *error = tr("The selected scrcpy runtime is unavailable. Open a new scrcpy session to configure it.");
             return nullptr;
         }
-        const QString adb = adbForScrcpy(scrcpy);
+        const QString adb = ScrcpyRuntime::systemAdb();
         if (adb.isEmpty()) {
-            if (error) *error = tr("ADB not found beside scrcpy, in ADB or in PATH.");
+            if (error) *error = tr("System ADB was not found. Install the adb package or set ADB.");
             return nullptr;
         }
         auto *session = createAndroidSession(scrcpy, adb, serial,
@@ -322,12 +281,12 @@ public:
         auto *session = createAndroidSession(dialog.scrcpy(), dialog.adb(), dialog.serial(),
                                               dialog.modelTitle(), parent, error);
         if (session) {
+            dialog.saveRuntimeSettings();
             QSettings settings;
-            settings.setValue(QStringLiteral("providers/scrcpy/executable"), dialog.scrcpy());
             settings.setValue(QStringLiteral("providers/scrcpy/serial"), dialog.serial());
             if (dialog.saveRequested()) {
                 SessionProfileOptions options{{QStringLiteral("serial"), dialog.serial()},
-                    {QStringLiteral("executable"), dialog.scrcpy()}};
+                    {QStringLiteral("executable"), dialog.profileExecutable()}};
                 QString name = dialog.modelTitle().trimmed();
                 if (name.isEmpty())
                     name = dialog.serial();
