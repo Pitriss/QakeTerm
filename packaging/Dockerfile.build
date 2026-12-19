@@ -5,8 +5,9 @@ ENV LANG=C.UTF-8 LC_ALL=C.UTF-8 QT_QPA_PLATFORM=offscreen
 COPY control /tmp/qaketerm-control
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       build-essential cmake debhelper fakeroot ccache ca-certificates \
-       qt6-base-dev libqtermwidget-dev libx11-dev libxcb1-dev libutf8proc-dev \
+       build-essential cmake debhelper fakeroot ccache ca-certificates git pkgconf \
+       qt6-base-dev libqtermwidget-dev libx11-dev libx11-xcb-dev libxcb1-dev \
+       libxtst-dev zlib1g-dev xvfb xauth libutf8proc-dev \
     && dpkg-checkbuilddeps /tmp/qaketerm-control \
     && rm -f /tmp/qaketerm-control \
     && apt-get clean \

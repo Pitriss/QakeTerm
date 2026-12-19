@@ -1,0 +1,129 @@
+name: Managed scrcpy runtime
+
+on:
+  push:
+    tags: ['scrcpy-runtime-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qaketerm-scrcpy-runtime-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build scrcpy runtime / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    env:
+      ARCH: ${{ matrix.arch }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate pinned runtime source
+        id: runtime
+        run: |
+          set -euo pipefail
+          source packaging/scrcpy-runtime.conf
+          expected="scrcpy-runtime-v${SCRCPY_VERSION}-${SCRCPY_RUNTIME_REVISION}"
+          test "$TAG" = "$expected"
+          test "$SCRCPY_TAG" = "v$SCRCPY_VERSION"
+          test "${#SCRCPY_COMMIT}" = 40
+          test "${#SCRCPY_SERVER_SHA256}" = 64
+          echo "commit=$SCRCPY_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "version=$SCRCPY_VERSION" >> "$GITHUB_OUTPUT"
+          echo "revision=$SCRCPY_RUNTIME_REVISION" >> "$GITHUB_OUTPUT"
+      - name: Restore pinned dependency build cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/scrcpy-deps
+          key: qaketerm-scrcpy-deps-${{ matrix.arch }}-${{ steps.runtime.outputs.commit }}
+      - name: Build portable runtime from upstream source
+        run: |
+          set -euo pipefail
+          source packaging/ci-common.sh
+          base=$(ci_base_image debian13)
+          image="qaketerm-scrcpy-runtime-builder:$ARCH"
+          docker build --pull --build-arg "BASE_IMAGE=$base" -f packaging/Dockerfile.scrcpy-runtime -t "$image" packaging
+          mkdir -p "$RUNNER_TEMP/scrcpy-work" "$RUNNER_TEMP/scrcpy-out" "$RUNNER_TEMP/scrcpy-deps"
+          docker run --rm --shm-size=1g \
+            -v "$PWD:/qaketerm:ro" \
+            -v "$RUNNER_TEMP/scrcpy-work:/work" \
+            -v "$RUNNER_TEMP/scrcpy-out:/out" \
+            -v "$RUNNER_TEMP/scrcpy-deps:/deps-cache" \
+            -e SCRCPY_DEPS_CACHE=/deps-cache \
+            "$image" /qaketerm/packaging/scrcpy-runtime-build.sh "$ARCH" "$TAG" /out /work
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/scrcpy-work" "$RUNNER_TEMP/scrcpy-out" "$RUNNER_TEMP/scrcpy-deps"
+      - name: Upload tested runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: scrcpy-runtime-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/scrcpy-out/*.tar.gz
+            ${{ runner.temp }}/scrcpy-out/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  publish:
+    name: Publish managed scrcpy runtime
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: scrcpy-runtime-amd64
+          path: ${{ runner.temp }}/scrcpy-runtime/amd64
+      - uses: actions/download-artifact@v4
+        with:
+          name: scrcpy-runtime-arm64
+          path: ${{ runner.temp }}/scrcpy-runtime/arm64
+      - name: Verify and publish runtime release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          source packaging/scrcpy-runtime.conf
+          expected="scrcpy-runtime-v${SCRCPY_VERSION}-${SCRCPY_RUNTIME_REVISION}"
+          test "$TAG" = "$expected"
+          assets=()
+          for arch in amd64 arm64; do
+            name="qaketerm-scrcpy-runtime-${SCRCPY_VERSION}-${SCRCPY_RUNTIME_REVISION}-linux-${arch}.tar.gz"
+            dir="$RUNNER_TEMP/scrcpy-runtime/$arch"
+            test -f "$dir/$name" && test ! -L "$dir/$name"
+            test -f "$dir/$name.sha256" && test ! -L "$dir/$name.sha256"
+            (cd "$dir" && sha256sum --strict --check "$name.sha256")
+            test "$(tar -tzf "$dir/$name" | head -n1)" = "${name%.tar.gz}/"
+            if tar -tzf "$dir/$name" | grep -Eq '(^|/)\.\.(/|$)|^/'; then
+              echo "Unsafe archive path in $name" >&2
+              exit 1
+            fi
+            assets+=("$dir/$name" "$dir/$name.sha256")
+          done
+          commit=$(git rev-parse HEAD)
+          remote_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq '.sha')
+          test "$remote_commit" = "$commit"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to modify it" >&2
+            exit 1
+          fi
+          gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "QakeTerm managed scrcpy runtime ${SCRCPY_VERSION}-${SCRCPY_RUNTIME_REVISION}" \
+            --notes "QakeTerm-maintained Linux amd64 and arm64 portable builds from the unmodified Genymobile scrcpy $SCRCPY_TAG source at $SCRCPY_COMMIT. These are not official Genymobile binaries. System adb is intentionally not bundled."

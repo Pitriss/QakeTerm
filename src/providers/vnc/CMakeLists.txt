@@ -51,11 +51,11 @@ set_target_properties(qaketerm-vnc-provider PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/session-providers")
 install(TARGETS qaketerm-vnc-provider
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/qaketerm/providers"
-    COMPONENT vnc-provider EXCLUDE_FROM_ALL)
+    COMPONENT vnc-provider)
 install(FILES "${qaketerm_libvncserver_SOURCE_DIR}/COPYING"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/qaketerm/licenses"
     RENAME LibVNCServer-COPYING
-    COMPONENT vnc-provider EXCLUDE_FROM_ALL)
+    COMPONENT vnc-provider)
 
 if(BUILD_TESTING)
     add_executable(qaketerm-vnc-options-test tst_vnc_options.cpp)

@@ -19,12 +19,27 @@ ccache --zero-stats
 dpkg-buildpackage -b -us -uc
 ccache --show-stats
 ccache --cleanup
-package="/build/qaketerm_${version}_${arch}.deb"
-[[ -f "$package" ]] || { ci_die "Expected package missing: $package"; exit 1; }
-[[ "$(dpkg-deb -f "$package" Package)" == qaketerm ]]
-[[ "$(dpkg-deb -f "$package" Version)" == "$version" ]]
-[[ "$(dpkg-deb -f "$package" Architecture)" == "$arch" ]]
-dpkg-deb --info "$package"
-install -m 0644 "$package" /out/
-(cd /out && sha256sum "${package##*/}" > "SHA256SUMS-${arch}")
-echo "PASS: Debian 13/$arch built and tested $version"
+
+packages=(
+    qaketerm
+    qaketerm-provider-rdp
+    qaketerm-provider-vnc
+    qaketerm-provider-scrcpy
+    qaketerm-provider-vmrc
+)
+artifacts=()
+for name in "${packages[@]}"; do
+    package="/build/${name}_${version}_${arch}.deb"
+    [[ -f "$package" && ! -L "$package" ]] || { ci_die "Expected package missing: $package"; exit 1; }
+    [[ "$(dpkg-deb -f "$package" Package)" == "$name" ]]
+    [[ "$(dpkg-deb -f "$package" Version)" == "$version" ]]
+    [[ "$(dpkg-deb -f "$package" Architecture)" == "$arch" ]]
+    dpkg-deb --info "$package"
+    install -m 0644 "$package" /out/
+    artifacts+=("${package##*/}")
+done
+(
+    cd /out
+    sha256sum "${artifacts[@]}" > "SHA256SUMS-${arch}"
+)
+echo "PASS: Debian 13/$arch built and tested ${#packages[@]} packages for $version"

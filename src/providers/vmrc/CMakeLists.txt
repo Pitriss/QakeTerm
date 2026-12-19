@@ -8,12 +8,12 @@ set_target_properties(qaketerm-vmrc-provider PROPERTIES
 
 install(TARGETS qaketerm-vmrc-provider
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/qaketerm/providers"
-    COMPONENT vmrc-provider EXCLUDE_FROM_ALL)
+    COMPONENT vmrc-provider)
 
 # Register the scheme association as a choice, not as the user's default.
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../../data/io.github.pitriss.qaketerm.vmrc.desktop"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/applications"
-    COMPONENT vmrc-provider EXCLUDE_FROM_ALL)
+    COMPONENT vmrc-provider)
 
 if(BUILD_TESTING)
     add_executable(qaketerm-vmrc-uri-test tst_vmrc_uri.cpp)

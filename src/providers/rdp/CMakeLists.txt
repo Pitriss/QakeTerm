@@ -15,7 +15,7 @@ set_target_properties(qaketerm-rdp-provider PROPERTIES
 
 install(TARGETS qaketerm-rdp-provider
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/qaketerm/providers"
-    COMPONENT rdp-provider EXCLUDE_FROM_ALL)
+    COMPONENT rdp-provider)
 
 if(BUILD_TESTING)
     add_executable(qaketerm-rdp-options-test tst_rdp_options.cpp)

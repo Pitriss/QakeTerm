@@ -14,7 +14,7 @@ set_target_properties(qaketerm-scrcpy-provider PROPERTIES
 # A normal core install must not silently install the optional module.
 install(TARGETS qaketerm-scrcpy-provider
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/qaketerm/providers"
-    COMPONENT scrcpy-provider EXCLUDE_FROM_ALL)
+    COMPONENT scrcpy-provider)
 
 if(BUILD_TESTING)
     add_executable(qaketerm-scrcpy-devices-test tst_scrcpy_devices.cpp)

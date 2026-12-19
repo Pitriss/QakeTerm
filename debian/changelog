@@ -1,3 +1,11 @@
+qaketerm (0.4.0-1) trixie; urgency=medium
+
+  * Split RDP, VNC, scrcpy and VMRC session providers into optional packages.
+  * Add provider load probing to release installation tests.
+  * Add tag-based amd64 and arm64 managed scrcpy runtime builds.
+
+ -- Pitriss <5106460+Pitriss@users.noreply.github.com>  Sat, 19 Dec 2026 14:34:00 +0100
+
 qaketerm (0.3.0-1) trixie; urgency=medium
 
   * Add optional XDG autostart with managed-entry protection.

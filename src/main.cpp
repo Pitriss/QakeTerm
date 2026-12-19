@@ -3,6 +3,8 @@
 #include "config/ProfileStore.h"
 #include "session/SessionUriRouter.h"
 #include "session/SessionInstance.h"
+#include "session/SessionProvider.h"
+#include "session/SessionProviderRegistry.h"
 
 #include <QApplication>
 #include <QGuiApplication>
@@ -14,7 +16,9 @@
 #include <QProcess>
 #include <QMessageBox>
 #include <QStringList>
+#include <QTextStream>
 #include <QVariantMap>
+#include <cstdio>
 #include <cstring>
 
 namespace {
@@ -76,6 +80,20 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("Pitriss"));
     QCoreApplication::setApplicationName(QStringLiteral("QakeTerm"));
     QCoreApplication::setApplicationVersion(QStringLiteral(QAKETERM_VERSION));
+
+    if (app.arguments().contains(QStringLiteral("--list-session-providers"))) {
+        if (app.arguments().size() != 2)
+            return 2;
+        SessionProviderRegistry registry;
+        const QString overridePath = qEnvironmentVariable("QAKETERM_PROVIDER_PATH");
+        registry.loadDirectory(overridePath.isEmpty()
+            ? QStringLiteral(QAKETERM_SESSION_PROVIDER_DIR) : overridePath);
+        QTextStream output(stdout, QIODevice::WriteOnly);
+        for (SessionProvider *provider : registry.providers())
+            output << provider->id() << QLatin1Char('\t') << provider->displayName() << QLatin1Char('\n');
+        output.flush();
+        return 0;
+    }
 
     const QString configDirectory = ProfileStore::defaultConfigDirectory();
     const QString service = sessionUriServiceName(configDirectory);

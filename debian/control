@@ -5,9 +5,17 @@ Maintainer: Pitriss <5106460+Pitriss@users.noreply.github.com>
 Build-Depends:
  debhelper-compat (= 13),
  cmake,
+ git,
+ ca-certificates,
+ pkgconf,
  qt6-base-dev,
  libx11-dev,
+ libx11-xcb-dev,
  libxcb1-dev,
+ libxtst-dev,
+ zlib1g-dev,
+ xvfb,
+ xauth,
  libqtermwidget-dev,
  libutf8proc-dev
 Standards-Version: 4.7.2
@@ -19,6 +27,55 @@ Architecture: any
 Depends:
  ${shlibs:Depends},
  ${misc:Depends}
+Suggests:
+ qaketerm-provider-rdp (= ${binary:Version}),
+ qaketerm-provider-vnc (= ${binary:Version}),
+ qaketerm-provider-scrcpy (= ${binary:Version}),
+ qaketerm-provider-vmrc (= ${binary:Version})
 Description: standalone Qt 6 terminal manager
  QakeTerm is a standalone Qt 6 terminal manager using QTermWidget and
- configurable terminal profiles.
+ configurable terminal profiles. Optional non-terminal session providers are
+ packaged separately.
+
+Package: qaketerm-provider-rdp
+Architecture: any
+Depends:
+ qaketerm (= ${binary:Version}),
+ freerdp3-x11,
+ ${shlibs:Depends},
+ ${misc:Depends}
+Description: RDP session provider for QakeTerm
+ Optional QakeTerm provider for embedded Remote Desktop Protocol sessions using
+ FreeRDP 3 on X11.
+
+Package: qaketerm-provider-vnc
+Architecture: any
+Depends:
+ qaketerm (= ${binary:Version}),
+ ${shlibs:Depends},
+ ${misc:Depends}
+Description: VNC session provider for QakeTerm
+ Optional QakeTerm provider for embedded VNC sessions. LibVNCClient is built
+ into the provider from the pinned upstream revision.
+
+Package: qaketerm-provider-scrcpy
+Architecture: any
+Depends:
+ qaketerm (= ${binary:Version}),
+ adb,
+ ${shlibs:Depends},
+ ${misc:Depends}
+Description: scrcpy Android session provider for QakeTerm
+ Optional QakeTerm provider for embedded Android sessions through scrcpy. The
+ scrcpy runtime is selected separately by the user; this package supplies the
+ provider and the system ADB dependency only.
+
+Package: qaketerm-provider-vmrc
+Architecture: any
+Depends:
+ qaketerm (= ${binary:Version}),
+ ${shlibs:Depends},
+ ${misc:Depends}
+Description: VMware Remote Console session provider for QakeTerm
+ Optional QakeTerm provider for embedding an externally installed VMware Remote
+ Console and registering QakeTerm as a handler choice for vmrc URIs.

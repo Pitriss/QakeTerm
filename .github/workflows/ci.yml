@@ -16,7 +16,7 @@ jobs:
   package:
     name: ${{ matrix.arch }} / build and test on Debian and Devuan
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     permissions:
       contents: read
       packages: read
@@ -96,39 +96,43 @@ jobs:
             -v "$RUNNER_TEMP/qaketerm-ccache:/ccache" \
             -e SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)" \
             "$IMAGE_ID" bash /src/packaging/ci-build-package.sh "$ARCH" "$TAG"
-      - name: Install and smoke-test the same package on Debian 13
+      - name: Install and smoke-test core and each provider on Debian 13
         env:
           SOURCE_VERSION: ${{ steps.image.outputs.version }}
         run: |
           set -euo pipefail
           source packaging/ci-common.sh
           base=$(ci_base_image debian13)
-          docker run --rm --shm-size=1g \
-            -v "$RUNNER_TEMP/qaketerm-debs:/packages:ro" \
-            -v "$RUNNER_TEMP/qaketerm-src/packaging:/ci:ro" \
-            "$base" bash /ci/ci-install-test.sh debian13 "$ARCH" "$SOURCE_VERSION"
-      - name: Install and smoke-test the same package on Devuan 6
+          for variant in core rdp vnc scrcpy vmrc; do
+            docker run --rm --shm-size=1g \
+              -v "$RUNNER_TEMP/qaketerm-debs:/packages:ro" \
+              -v "$RUNNER_TEMP/qaketerm-src/packaging:/ci:ro" \
+              "$base" bash /ci/ci-install-test.sh debian13 "$ARCH" "$SOURCE_VERSION" "$variant"
+          done
+      - name: Install and smoke-test core and each provider on Devuan 6
         env:
           SOURCE_VERSION: ${{ steps.image.outputs.version }}
         run: |
           set -euo pipefail
           source packaging/ci-common.sh
           base=$(ci_base_image devuan6)
-          docker run --rm --shm-size=1g \
-            -v "$RUNNER_TEMP/qaketerm-debs:/packages:ro" \
-            -v "$RUNNER_TEMP/qaketerm-src/packaging:/ci:ro" \
-            "$base" bash /ci/ci-install-test.sh devuan6 "$ARCH" "$SOURCE_VERSION"
-      - name: Verify unchanged package after both installation tests
+          for variant in core rdp vnc scrcpy vmrc; do
+            docker run --rm --shm-size=1g \
+              -v "$RUNNER_TEMP/qaketerm-debs:/packages:ro" \
+              -v "$RUNNER_TEMP/qaketerm-src/packaging:/ci:ro" \
+              "$base" bash /ci/ci-install-test.sh devuan6 "$ARCH" "$SOURCE_VERSION" "$variant"
+          done
+      - name: Verify unchanged packages after all installation tests
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/qaketerm-debs"
           sha256sum --strict --check "SHA256SUMS-$ARCH"
-      - name: Upload tested package
+      - name: Upload tested package set
         uses: actions/upload-artifact@v4
         with:
           name: qaketerm-${{ matrix.arch }}
           path: |
-            ${{ runner.temp }}/qaketerm-debs/qaketerm_*_${{ matrix.arch }}.deb
+            ${{ runner.temp }}/qaketerm-debs/qaketerm*_${{ matrix.arch }}.deb
             ${{ runner.temp }}/qaketerm-debs/SHA256SUMS-${{ matrix.arch }}
           if-no-files-found: error
           retention-days: 30
