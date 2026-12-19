@@ -9,6 +9,7 @@ class SessionProvider;
 class QTreeWidget;
 class QPushButton;
 class QLabel;
+class QShowEvent;
 
 // This management page is independent of terminal session restoration and
 // does not start connections unless the user explicitly selects Open.
@@ -19,12 +20,16 @@ public:
     explicit SessionManagerPage(const QString &path, const QList<SessionProvider *> &providers,
                                 QWidget *sessionParent, OpenHandler onOpen, QWidget *parent = nullptr);
 
+protected:
+    void showEvent(QShowEvent *event) override;
+
 private:
     SessionProvider *providerFor(const QString &id) const;
     int selectedIndex() const;
     void rebuild(const QString &selectId = {});
     void updateButtons();
-    void reload();
+    void reload(const QString &selectId = {});
+    void reloadIfChanged();
     void edit(bool existing, bool duplicate = false);
     void removeSelected();
     void openSelected();

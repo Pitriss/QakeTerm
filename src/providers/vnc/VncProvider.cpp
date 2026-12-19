@@ -1,6 +1,7 @@
 #include "../../session/SessionProvider.h"
 #include "../../session/SessionProfileCredentialsProvider.h"
 #include "../../session/SessionProfileFieldEditor.h"
+#include "../../session/SessionQuickSave.h"
 #include "../../session/SessionSecretStore.h"
 #include "VncInput.h"
 #include "VncWorker.h"
@@ -76,6 +77,7 @@ public:
         }
     }
     ~CredentialEditor() override { password_->clear(); }
+    QString passwordText() const { return password_->text(); }
     QString takePassword()
     {
         auto result = password_->text();
@@ -564,9 +566,12 @@ public:
                                                                   field.defaultValue, &dialog, true));
         auto *credential = new CredentialEditor(false, &dialog);
         layout->addWidget(credential);
+        auto *quickSave = new SessionQuickSaveControls(SessionQuickSave::context(this), &dialog);
+        layout->addWidget(quickSave);
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
         layout->addWidget(buttons);
         SessionProfileOptions options;
+        bool credentialStored = false;
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
             for (auto i = editors.cbegin(); i != editors.cend(); ++i)
@@ -576,6 +581,19 @@ public:
                 problem = credential->validate();
             if (options.value("auth") == "none" && credential->remember())
                 problem = tr("No authentication is selected; uncheck Remember password.");
+            if (problem.isEmpty() && quickSave->requested() && credential->remember()) {
+                VncOptions::Connection connection;
+                problem = VncOptions::parse(options, connection);
+                if (problem.isEmpty()) {
+                    QString password = credential->passwordText();
+                    const bool stored = savePassword(connection, password, &dialog);
+                    SessionSecretStore::wipe(password);
+                    if (!stored)
+                        problem = storageError();
+                    else
+                        credentialStored = true;
+                }
+            }
             if (!problem.isEmpty()) {
                 QMessageBox::warning(&dialog, tr("VNC connection"), problem);
                 return;
@@ -584,7 +602,15 @@ public:
         });
         if (dialog.exec() != QDialog::Accepted)
             return nullptr;
-        return create(options, credential->takePassword(), credential->remember(), parent, error);
+        QString password = credential->takePassword();
+        const bool rememberInSession = credential->remember() && !credentialStored;
+        QWidget *session = create(options, std::move(password), rememberInSession, parent, error);
+        if (session && quickSave->requested()) {
+            VncOptions::Connection connection;
+            if (VncOptions::parse(options, connection).isEmpty())
+                SessionQuickSave::setRequest(session, quickSave->group(), connection.endpoint(), options);
+        }
+        return session;
     }
 private:
     QWidget *create(const SessionProfileOptions &options, QString password, bool remember,

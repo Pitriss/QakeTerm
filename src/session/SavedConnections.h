@@ -24,6 +24,7 @@ public:
     explicit SavedConnections(QString path);
     bool load(QList<SavedConnection> &connections, QString *error = nullptr);
     bool save(const QList<SavedConnection> &connections, QString *error = nullptr);
+    bool changedOnDisk(bool &changed, QString *error = nullptr) const;
     static QString validate(const QList<SavedConnection> &connections);
 
 private:

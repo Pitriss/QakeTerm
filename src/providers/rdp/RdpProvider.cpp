@@ -1,6 +1,7 @@
 #include "../../session/SessionProvider.h"
 #include "../../session/SessionProfileProvider.h"
 #include "../../session/SessionProfileCredentialsProvider.h"
+#include "../../session/SessionQuickSave.h"
 #include "RdpCredentials.h"
 #include "RdpOptions.h"
 #include "RdpProfileFields.h"
@@ -44,7 +45,8 @@ QString executablePath()
 class QuickConnectionDialog final : public QDialog
 {
 public:
-    explicit QuickConnectionDialog(QWidget *parent) : QDialog(parent)
+    QuickConnectionDialog(const SessionQuickSaveContext &quickSave, QWidget *parent)
+        : QDialog(parent)
     {
         setWindowTitle(tr("New RDP connection"));
         auto *layout = new QVBoxLayout(this);
@@ -57,6 +59,8 @@ public:
         layout->addLayout(form);
         credentials_ = new RdpCredentials::Editor(false, this);
         layout->addWidget(credentials_);
+        quickSave_ = new SessionQuickSaveControls(quickSave, this);
+        layout->addWidget(quickSave_);
         auto *note = new QLabel(tr("Strict certificate verification is the default."), this);
         note->setWordWrap(true);
         layout->addWidget(note);
@@ -74,6 +78,15 @@ public:
             QString problem = RdpOptions::parse(candidate, value);
             if (problem.isEmpty())
                 problem = credentials_->validate();
+            if (problem.isEmpty() && quickSave_->requested() && credentials_->remember()) {
+                QString password = credentials_->passwordField()->text();
+                const bool stored = RdpCredentials::store(value, password, this);
+                SessionSecretStore::wipe(password);
+                if (!stored)
+                    problem = RdpCredentials::storageError();
+                else
+                    credentialStored_ = true;
+            }
             if (!problem.isEmpty()) {
                 error_->setText(problem);
                 return;
@@ -89,12 +102,17 @@ public:
     SessionProfileOptions options() const { return options_; }
     QString takePassword() { return credentials_->takePassword(); }
     bool rememberPassword() const { return credentials_->remember(); }
+    bool credentialStored() const { return credentialStored_; }
+    bool saveRequested() const { return quickSave_->requested(); }
+    QString saveGroup() const { return quickSave_->group(); }
 
 private:
     QMap<QString, SessionProfileFieldEditor> edits_;
     SessionProfileOptions options_;
     RdpCredentials::Editor *credentials_ = nullptr;
+    SessionQuickSaveControls *quickSave_ = nullptr;
     QLabel *error_ = nullptr;
+    bool credentialStored_ = false;
 };
 
 class PasswordDialog final : public QDialog
@@ -549,10 +567,19 @@ public:
             error->clear();
         if (!checkEnvironment(error))
             return nullptr;
-        QuickConnectionDialog dialog(parent);
+        QuickConnectionDialog dialog(SessionQuickSave::context(this), parent);
         if (dialog.exec() != QDialog::Accepted)
             return nullptr;
-        return create(dialog.options(), parent, error, dialog.takePassword(), dialog.rememberPassword());
+        const SessionProfileOptions options = dialog.options();
+        QString password = dialog.takePassword();
+        const bool rememberInSession = dialog.rememberPassword() && !dialog.credentialStored();
+        QWidget *session = create(options, parent, error, std::move(password), rememberInSession);
+        if (session && dialog.saveRequested()) {
+            RdpOptions::Connection connection;
+            if (RdpOptions::parse(options, connection).isEmpty())
+                SessionQuickSave::setRequest(session, dialog.saveGroup(), connection.endpoint(), options);
+        }
+        return session;
     }
     QWidget *createSessionFromProfile(const SessionProfileOptions &options, QWidget *parent, QString *error) override
     {

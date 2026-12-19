@@ -4,6 +4,7 @@
 #include "SessionProfileFieldEditor.h"
 #include "SessionProfileCredentialsProvider.h"
 
+#include <QApplication>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -16,6 +17,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSet>
+#include <QShowEvent>
 #include <QTreeWidget>
 #include <QUuid>
 #include <QVBoxLayout>
@@ -224,7 +226,18 @@ SessionManagerPage::SessionManagerPage(const QString &path, const QList<SessionP
     connect(refresh, &QPushButton::clicked, this, [this] { reload(); });
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, [this] { updateButtons(); });
     connect(tree_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *, int) { openSelected(); });
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive && isVisible() && !QApplication::activeModalWidget())
+            reloadIfChanged();
+    });
     reload();
+}
+
+void SessionManagerPage::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    if (!QApplication::activeModalWidget())
+        reloadIfChanged();
 }
 
 SessionProvider *SessionManagerPage::providerFor(const QString &id) const
@@ -287,7 +300,7 @@ void SessionManagerPage::updateButtons()
     open_->setEnabled(writable_ && usable);
 }
 
-void SessionManagerPage::reload()
+void SessionManagerPage::reload(const QString &selectId)
 {
     QString error;
     QList<SavedConnection> loaded;
@@ -296,9 +309,34 @@ void SessionManagerPage::reload()
         connections_ = loaded;
     else
         connections_.clear();
-    rebuild();
+    rebuild(selectId);
     status_->setText(writable_ ? tr("%1 saved connections. Double-click one to open it. No connections are started on application startup.").arg(connections_.size())
                                : error);
+}
+
+void SessionManagerPage::reloadIfChanged()
+{
+    if (!writable_) {
+        reload();
+        return;
+    }
+    bool changed = false;
+    QString error;
+    if (!store_.changedOnDisk(changed, &error)) {
+        writable_ = false;
+        updateButtons();
+        status_->setText(error);
+        return;
+    }
+    if (!changed)
+        return;
+    QString selectId;
+    const int index = selectedIndex();
+    if (index >= 0)
+        selectId = connections_.at(index).id;
+    reload(selectId);
+    if (writable_)
+        status_->setText(tr("Saved connections changed on disk and were reloaded."));
 }
 
 bool SessionManagerPage::commit(const QList<SavedConnection> &next, const QString &selectId)

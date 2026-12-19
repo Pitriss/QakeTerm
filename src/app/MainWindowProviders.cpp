@@ -1,8 +1,11 @@
 #include "MainWindow.h"
+#include "../session/SavedConnections.h"
 #include "../session/SessionPage.h"
 #include "../session/SessionManagerPage.h"
 #include "../session/SessionProvider.h"
+#include "../session/SessionProfileProvider.h"
 #include "../session/SessionProviderRegistry.h"
+#include "../session/SessionQuickSave.h"
 #include "../session/SessionUriProvider.h"
 #include "../session/SessionUri.h"
 
@@ -13,10 +16,109 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
+#include <QSet>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QToolButton>
+#include <QUuid>
 #include <QVariant>
+
+namespace {
+QString savedConnectionsPath()
+{
+    return ProfileStore::defaultConfigDirectory() + QStringLiteral("/connections.json");
+}
+
+SessionQuickSaveContext quickSaveContext()
+{
+    SessionQuickSaveContext context;
+    SavedConnections store(savedConnectionsPath());
+    QList<SavedConnection> entries;
+    context.available = store.load(entries, &context.error);
+    if (!context.available)
+        return context;
+    QSet<QString> groups;
+    for (const auto &entry : entries) {
+        const QString group = entry.group.trimmed();
+        if (!group.isEmpty())
+            groups.insert(group);
+    }
+    context.groups = groups.values();
+    return context;
+}
+
+bool saveQuickConnection(SessionProvider *provider, const SessionQuickSaveRequest &request,
+                         QString *error)
+{
+    auto *profile = qobject_cast<SessionProfileProvider *>(dynamic_cast<QObject *>(provider));
+    if (!profile) {
+        if (error)
+            *error = QObject::tr("This provider cannot save connection profiles.");
+        return false;
+    }
+
+    QSet<QString> allowed;
+    for (const auto &field : profile->profileFields()) {
+        if (field.key.isEmpty() || allowed.contains(field.key)) {
+            if (error)
+                *error = QObject::tr("The provider returned an invalid settings schema.");
+            return false;
+        }
+        allowed.insert(field.key);
+        if (field.required && request.options.value(field.key).trimmed().isEmpty()) {
+            if (error)
+                *error = QObject::tr("Required field: %1").arg(field.label);
+            return false;
+        }
+    }
+    for (auto it = request.options.cbegin(); it != request.options.cend(); ++it) {
+        if (!allowed.contains(it.key())) {
+            if (error)
+                *error = QObject::tr("The provider returned an unknown saved option.");
+            return false;
+        }
+    }
+    const QString invalid = profile->validateProfile(request.options);
+    if (!invalid.isEmpty()) {
+        if (error)
+            *error = invalid;
+        return false;
+    }
+
+    SavedConnections store(savedConnectionsPath());
+    QList<SavedConnection> entries;
+    if (!store.load(entries, error))
+        return false;
+
+    const QString group = request.group.trimmed();
+    QString baseName = request.name.trimmed();
+    if (baseName.isEmpty())
+        baseName = provider->displayName();
+    baseName = baseName.left(240);
+    QString name = baseName;
+    int suffix = 2;
+    auto used = [&](const QString &candidate) {
+        for (const auto &entry : entries) {
+            if (entry.group == group && entry.name == candidate)
+                return true;
+        }
+        return false;
+    };
+    while (used(name))
+        name = QObject::tr("%1 (%2)").arg(baseName).arg(suffix++);
+
+    SavedConnection entry{QUuid::createUuid().toString(QUuid::WithoutBraces),
+        name, group, provider->id(), request.options};
+    entries.append(entry);
+    const QString recordsError = SavedConnections::validate(entries);
+    if (!recordsError.isEmpty()) {
+        if (error)
+            *error = recordsError;
+        return false;
+    }
+    return store.save(entries, error);
+}
+} // namespace
 
 void MainWindow::setupSessionProviders(QMenu *fileMenu)
 {
@@ -72,6 +174,7 @@ void MainWindow::setupSessionProviders(QMenu *fileMenu)
 
 void MainWindow::openProviderSession(SessionProvider *provider)
 {
+    SessionQuickSave::setContext(dynamic_cast<QObject *>(provider), quickSaveContext());
     QString error;
     QWidget *content = provider->createSession(tabs_, &error);
     if (!content) {
@@ -80,7 +183,19 @@ void MainWindow::openProviderSession(SessionProvider *provider)
         }
         return;
     }
+    const SessionQuickSaveRequest saveRequest = SessionQuickSave::takeRequest(content);
     addProviderSession(provider, content);
+    if (saveRequest.requested) {
+        QString saveError;
+        if (saveQuickConnection(provider, saveRequest, &saveError)) {
+            const QString group = saveRequest.group.trimmed();
+            statusBar()->showMessage(group.isEmpty()
+                ? tr("Session saved to Ungrouped.")
+                : tr("Session saved to group %1.").arg(group), 8000);
+        } else {
+            statusBar()->showMessage(tr("Session opened, but could not be saved: %1").arg(saveError), 12000);
+        }
+    }
 }
 
 bool MainWindow::activateExistingInstance()

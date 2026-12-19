@@ -147,6 +147,21 @@ bool SavedConnections::load(QList<SavedConnection> &connections, QString *error)
     return true;
 }
 
+bool SavedConnections::changedOnDisk(bool &changed, QString *error) const
+{
+    if (error)
+        error->clear();
+    changed = false;
+    if (!loaded_)
+        return fail(error, QStringLiteral("Reload saved connections before checking for changes."));
+    QByteArray current;
+    bool missing = false;
+    if (!read(current, missing, error))
+        return false;
+    changed = missing != loadedMissing_ || current != loadedBytes_;
+    return true;
+}
+
 bool SavedConnections::save(const QList<SavedConnection> &connections, QString *error)
 {
     if (error) error->clear();

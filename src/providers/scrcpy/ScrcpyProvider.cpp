@@ -1,5 +1,6 @@
 #include "../../session/SessionProvider.h"
 #include "../../session/SessionProfileProvider.h"
+#include "../../session/SessionQuickSave.h"
 #include "ScrcpyDevices.h"
 #include "ScrcpySession.h"
 
@@ -59,7 +60,7 @@ QString adbForScrcpy(const QString &scrcpy)
 class DeviceDialog final : public QDialog
 {
 public:
-    DeviceDialog(const QSet<QString> &inUse, QWidget *parent)
+    DeviceDialog(const QSet<QString> &inUse, const SessionQuickSaveContext &quickSave, QWidget *parent)
         : QDialog(parent), inUse_(inUse)
     {
         setWindowTitle(tr("Android (scrcpy)"));
@@ -82,6 +83,8 @@ public:
         deviceRow->addWidget(refresh_);
         form->addRow(tr("ADB device:"), deviceRow);
         layout->addLayout(form);
+        quickSave_ = new SessionQuickSaveControls(quickSave, this);
+        layout->addWidget(quickSave_);
         status_ = new QLabel(this);
         status_->setWordWrap(true);
         status_->setTextFormat(Qt::PlainText);
@@ -168,6 +171,8 @@ public:
     QString adb() const { return resolvedAdb_; }
     QString serial() const { return devices_->currentData().toString(); }
     QString modelTitle() const { return devices_->currentText(); }
+    bool saveRequested() const { return quickSave_->requested(); }
+    QString saveGroup() const { return quickSave_->group(); }
 
 private:
     void updateOk()
@@ -228,6 +233,7 @@ private:
     QString resolvedScrcpy_;
     QString resolvedAdb_;
     QString lastSerial_;
+    SessionQuickSaveControls *quickSave_ = nullptr;
     bool timedOut_ = false;
 };
 } // namespace
@@ -309,7 +315,7 @@ public:
             if (error) *error = tr("The scrcpy embedding provider currently requires X11 (Qt xcb).");
             return nullptr;
         }
-        DeviceDialog dialog(activeSerials_, parent);
+        DeviceDialog dialog(activeSerials_, SessionQuickSave::context(this), parent);
         if (dialog.exec() != QDialog::Accepted) {
             return nullptr;
         }
@@ -319,6 +325,14 @@ public:
             QSettings settings;
             settings.setValue(QStringLiteral("providers/scrcpy/executable"), dialog.scrcpy());
             settings.setValue(QStringLiteral("providers/scrcpy/serial"), dialog.serial());
+            if (dialog.saveRequested()) {
+                SessionProfileOptions options{{QStringLiteral("serial"), dialog.serial()},
+                    {QStringLiteral("executable"), dialog.scrcpy()}};
+                QString name = dialog.modelTitle().trimmed();
+                if (name.isEmpty())
+                    name = dialog.serial();
+                SessionQuickSave::setRequest(session, dialog.saveGroup(), name, options);
+            }
         }
         return session;
     }
