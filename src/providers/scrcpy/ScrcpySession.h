@@ -8,6 +8,7 @@
 
 
 class QLabel;
+class ScrcpyAppPanel;
 class QPushButton;
 class QWindow;
 class QCloseEvent;
@@ -33,8 +34,11 @@ private:
     void pollForWindow();
     void attachWindow(unsigned long windowId);
     void detachWindow();
-    unsigned long findWindow(unsigned long parent, const QString &title, int depth = 0) const;
+    unsigned long findWindow(unsigned long parent, const QString &title, int depth = 0,
+                             bool requireViewable = true) const;
     bool windowTitleMatches(unsigned long window, const QString &title) const;
+    bool raiseExternalWindow(const QString &title);
+    void handleDeviceConnectivity(bool online);
     void setStatus(const QString &text);
     bool sendScrcpyShortcut(bool withShift, unsigned long keySym);
     void toggleAudio();
@@ -50,13 +54,17 @@ private:
     xcb_connection_t *m_xcb = nullptr;
     unsigned long m_root = 0;
     unsigned long m_netWmName = 0;
+    unsigned long m_netActiveWindow = 0;
     QElapsedTimer m_startupTime;
     bool m_xtest = false;
     bool m_stopping = false;
+    bool m_resumeMirrorOnReconnect = false;
+    bool m_unexpectedMirrorExit = false;
 
     QProcess *m_process = nullptr;
     QProcess *m_audioProcess = nullptr;
     QTimer *m_embedTimer = nullptr;
+    ScrcpyAppPanel *m_appPanel = nullptr;
     QWidget *m_videoHost = nullptr;
     QWidget *m_windowContainer = nullptr;
     QLabel *m_placeholder = nullptr;

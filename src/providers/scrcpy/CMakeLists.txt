@@ -19,6 +19,10 @@ add_library(qaketerm-scrcpy-provider MODULE
     ScrcpyProvider.cpp
     ScrcpySession.cpp
     ScrcpySession.h
+    ScrcpyAppPanel.cpp
+    ScrcpyAppPanel.h
+    ScrcpyApps.h
+    ScrcpyConnection.h
     ScrcpyDevices.h
     ScrcpyRuntime.cpp
     ScrcpyRuntime.h
@@ -43,4 +47,10 @@ if(BUILD_TESTING)
     set_target_properties(qaketerm-scrcpy-devices-test PROPERTIES
         AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
     add_test(NAME qaketerm-scrcpy-devices COMMAND qaketerm-scrcpy-devices-test)
+
+    add_executable(qaketerm-scrcpy-apps-test tst_scrcpy_apps.cpp)
+    target_link_libraries(qaketerm-scrcpy-apps-test PRIVATE Qt6::Core)
+    set_target_properties(qaketerm-scrcpy-apps-test PROPERTIES
+        AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    add_test(NAME qaketerm-scrcpy-apps COMMAND qaketerm-scrcpy-apps-test)
 endif()

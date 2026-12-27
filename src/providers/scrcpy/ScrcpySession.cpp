@@ -1,4 +1,5 @@
 #include "ScrcpySession.h"
+#include "ScrcpyAppPanel.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -75,8 +76,8 @@ ScrcpySession::ScrcpySession(QString scrcpyPath, QString adbPath, QString serial
 
     auto *controlPanel = new QWidget(central);
     controlPanel->setObjectName(QStringLiteral("scrcpyControlPanel"));
-    controlPanel->setMinimumWidth(170);
-    controlPanel->setMaximumWidth(240);
+    controlPanel->setMinimumWidth(220);
+    controlPanel->setMaximumWidth(320);
     auto *controls = new QVBoxLayout(controlPanel);
     controls->setContentsMargins(0, 0, 0, 0);
     controls->setSpacing(6);
@@ -98,6 +99,9 @@ ScrcpySession::ScrcpySession(QString scrcpyPath, QString adbPath, QString serial
     controls->addWidget(m_screenOffButton);
     controls->addWidget(m_screenOnButton);
     controls->addWidget(m_audioButton);
+    controls->addSpacing(6);
+    m_appPanel = new ScrcpyAppPanel(m_scrcpyPath, m_adbPath, m_serial, controlPanel);
+    controls->addWidget(m_appPanel);
     controls->addStretch(1);
 
     m_status = new QLabel(QStringLiteral("Stopped"), controlPanel);
@@ -113,25 +117,54 @@ ScrcpySession::ScrcpySession(QString scrcpyPath, QString adbPath, QString serial
     m_audioProcess->setProcessChannelMode(QProcess::MergedChannels);
     connect(m_audioProcess, &QProcess::readyRead, this, [this] {
         const QByteArray output = m_audioProcess->readAll();
-        if (!output.isEmpty())
-            qInfo().noquote() << "[audio]" << QString::fromLocal8Bit(output).trimmed();
+        if (!output.isEmpty()) {
+            const QString text = QString::fromLocal8Bit(output).trimmed();
+            if (!text.isEmpty())
+                m_audioProcess->setProperty("qaketermLastAudioOutput", text.right(2048));
+            qInfo().noquote() << "[audio]" << text;
+        }
     });
     connect(m_audioProcess, &QProcess::stateChanged, this, [this](QProcess::ProcessState) {
         updateAudioButton();
         updateTransportButtons();
     });
     connect(m_audioProcess, &QProcess::started, this, [this] {
+        m_audioProcess->setProperty("qaketermLastAudioOutput", QString());
         if (!m_audioStopping)
             setStatus(QStringLiteral("Audio-only scrcpy started (PID %1).").arg(m_audioProcess->processId()));
     });
     connect(m_audioProcess, &QProcess::finished, this,
             [this](int exitCode, QProcess::ExitStatus exitStatus) {
         updateAudioButton();
-        if (!m_audioStopping)
-            setStatus(QStringLiteral("Audio-only scrcpy exited (code %1, %2); video unaffected.")
-                          .arg(exitCode)
-                          .arg(exitStatus == QProcess::NormalExit
-                                   ? QStringLiteral("normal") : QStringLiteral("crashed")));
+        if (!m_audioStopping) {
+            const QString mode = m_audioProcess->property("qaketermAudioMode").toString();
+            const bool fallbackTried = m_audioProcess->property("qaketermAudioFallbackTried").toBool();
+            if (exitCode != 0 && mode == QStringLiteral("playback") && !fallbackTried) {
+                m_audioProcess->setProperty("qaketermAudioFallbackTried", true);
+                m_audioProcess->setProperty("qaketermAudioMode", QStringLiteral("output"));
+                m_audioProcess->setArguments({
+                    QStringLiteral("--serial=%1").arg(m_serial),
+                    QStringLiteral("--no-window"),
+                    QStringLiteral("--audio-codec=aac"),
+                    QStringLiteral("--audio-buffer=200")
+                });
+                setStatus(QStringLiteral("Playback audio capture failed; retrying the device output source..."));
+                QTimer::singleShot(150, m_audioProcess, [this] {
+                    if (!m_audioStopping && !m_stopping
+                        && m_audioProcess->state() == QProcess::NotRunning)
+                        m_audioProcess->start();
+                });
+                return;
+            }
+            QString message = QStringLiteral("Audio-only scrcpy exited (code %1, %2); video unaffected.")
+                                  .arg(exitCode)
+                                  .arg(exitStatus == QProcess::NormalExit
+                                           ? QStringLiteral("normal") : QStringLiteral("crashed"));
+            const QString details = m_audioProcess->property("qaketermLastAudioOutput").toString();
+            if (exitCode != 0 && !details.isEmpty())
+                message += QStringLiteral(" Last output: %1").arg(details.section(QLatin1Char('\n'), -1));
+            setStatus(message);
+        }
     });
     connect(m_audioProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
         updateAudioButton();
@@ -164,6 +197,7 @@ ScrcpySession::ScrcpySession(QString scrcpyPath, QString adbPath, QString serial
         updateAudioButton();
     });
     connect(m_process, &QProcess::started, this, [this] {
+        m_unexpectedMirrorExit = false;
         updateTransportButtons();
         updateAudioButton();
         setStatus(QStringLiteral("scrcpy started; waiting for its X11 window..."));
@@ -177,12 +211,22 @@ ScrcpySession::ScrcpySession(QString scrcpyPath, QString adbPath, QString serial
         m_embedTimer->stop();
         detachWindow();
         stopAudio();
+        const bool unexpected = !m_stopping;
+        if (unexpected) {
+            m_unexpectedMirrorExit = true;
+            if (m_appPanel && !m_appPanel->deviceOnline())
+                m_resumeMirrorOnReconnect = true;
+        }
         updateTransportButtons();
         updateAudioButton();
-        setStatus(QStringLiteral("scrcpy exited (code %1, %2)")
-                      .arg(exitCode)
-                      .arg(exitStatus == QProcess::NormalExit
-                               ? QStringLiteral("normal") : QStringLiteral("crashed")));
+        if (m_resumeMirrorOnReconnect && m_appPanel && !m_appPanel->deviceOnline()) {
+            setStatus(QStringLiteral("ADB disconnected; mirror will resume automatically."));
+        } else {
+            setStatus(QStringLiteral("scrcpy exited (code %1, %2)")
+                          .arg(exitCode)
+                          .arg(exitStatus == QProcess::NormalExit
+                                   ? QStringLiteral("normal") : QStringLiteral("crashed")));
+        }
     });
     connect(m_process, &QProcess::errorOccurred, this,
             [this](QProcess::ProcessError error) {
@@ -205,6 +249,7 @@ ScrcpySession::ScrcpySession(QString scrcpyPath, QString adbPath, QString serial
         for (int i = 0; i < screen && roots.rem; ++i) xcb_screen_next(&roots);
         if (roots.rem) m_root = roots.data->root;
         m_netWmName = findAtom(m_xcb, "_NET_WM_NAME", 12);
+        m_netActiveWindow = findAtom(m_xcb, "_NET_ACTIVE_WINDOW", 18);
     }
     if (m_display) {
         int eventBase = 0, errorBase = 0, major = 0, minor = 0;
@@ -230,10 +275,18 @@ ScrcpySession::ScrcpySession(QString scrcpyPath, QString adbPath, QString serial
             setStatus(QStringLiteral("Could not send the display-on shortcut to scrcpy."));
     });
     connect(m_audioButton, &QPushButton::clicked, this, &ScrcpySession::toggleAudio);
+    m_appPanel->setRaiseWindowCallback([this](const QString &title) {
+        return raiseExternalWindow(title);
+    });
+    m_appPanel->setConnectivityChangedCallback([this](bool online) {
+        handleDeviceConnectivity(online);
+    });
 }
 
 ScrcpySession::~ScrcpySession()
 {
+    if (m_appPanel)
+        m_appPanel->shutdown();
     stopScrcpy();
     // Do not allow late QProcess callbacks into an object being destroyed.
     disconnect(m_process, nullptr, this, nullptr);
@@ -251,16 +304,29 @@ void ScrcpySession::closeEvent(QCloseEvent *event)
 {
     // SessionPage sends a real close event for tab removal and application
     // shutdown. Hide/show (tab switch or Quake mode) must not stop processes.
-    if (stopScrcpy()) event->accept();
-    else event->ignore();
+    if (stopScrcpy()) {
+        if (m_appPanel)
+            m_appPanel->shutdown();
+        event->accept();
+    } else {
+        event->ignore();
+    }
 }
 
 void ScrcpySession::startScrcpy()
 {
     if (!isAvailable() || m_stopping || m_process->state() != QProcess::NotRunning
-        || m_audioProcess->state() != QProcess::NotRunning)
+        || m_audioProcess->state() != QProcess::NotRunning
+        || (m_appPanel && !m_appPanel->deviceOnline())) {
+        if (m_appPanel && !m_appPanel->deviceOnline()) {
+            m_resumeMirrorOnReconnect = true;
+            setStatus(QStringLiteral("ADB device is offline; mirror will start after reconnect."));
+        }
         return;
+    }
 
+    m_resumeMirrorOnReconnect = false;
+    m_unexpectedMirrorExit = false;
     detachWindow();
     m_startButton->setEnabled(false);
     m_stopButton->setEnabled(true);
@@ -284,6 +350,8 @@ void ScrcpySession::startScrcpy()
 bool ScrcpySession::stopScrcpy()
 {
     if (m_stopping) return false;
+    m_resumeMirrorOnReconnect = false;
+    m_unexpectedMirrorExit = false;
     m_stopping = true;
     m_embedTimer->stop();
     m_startButton->setEnabled(false);
@@ -311,8 +379,14 @@ void ScrcpySession::pollForWindow()
     if (m_embeddedWindow || m_process->state() == QProcess::NotRunning || m_stopping)
         return;
     if (!isAvailable() || m_startupTime.elapsed() >= 30000) {
+        const bool reconnecting = m_appPanel && !m_appPanel->deviceOnline();
         stopScrcpy();
-        setStatus(QStringLiteral("Cannot acquire the scrcpy window (timeout or lost X11 connection). Check the log and retry."));
+        if (reconnecting) {
+            m_resumeMirrorOnReconnect = true;
+            setStatus(QStringLiteral("ADB disconnected; mirror will resume automatically."));
+        } else {
+            setStatus(QStringLiteral("Cannot acquire the scrcpy window (timeout or lost X11 connection). Check the log and retry."));
+        }
         return;
     }
     const auto window = findWindow(m_root, m_windowTitle);
@@ -366,7 +440,8 @@ void ScrcpySession::detachWindow()
     }
 }
 
-unsigned long ScrcpySession::findWindow(unsigned long parent, const QString &title, int depth) const
+unsigned long ScrcpySession::findWindow(unsigned long parent, const QString &title, int depth,
+                                        bool requireViewable) const
 {
     if (!m_xcb || depth > 12 || xcb_connection_has_error(m_xcb)) return 0;
     auto *reply = xcb_query_tree_reply(m_xcb, xcb_query_tree(m_xcb, parent), nullptr);
@@ -378,10 +453,11 @@ unsigned long ScrcpySession::findWindow(unsigned long parent, const QString &tit
         if (windowTitleMatches(children[i], title)) {
             auto *attributes = xcb_get_window_attributes_reply(m_xcb,
                 xcb_get_window_attributes(m_xcb, children[i]), nullptr);
-            if (attributes && attributes->map_state == XCB_MAP_STATE_VIEWABLE) found = children[i];
+            if (attributes && (!requireViewable || attributes->map_state == XCB_MAP_STATE_VIEWABLE))
+                found = children[i];
             std::free(attributes);
         }
-        if (!found) found = findWindow(children[i], title, depth + 1);
+        if (!found) found = findWindow(children[i], title, depth + 1, requireViewable);
     }
     std::free(reply);
     return found;
@@ -402,6 +478,65 @@ bool ScrcpySession::windowTitleMatches(unsigned long window, const QString &titl
         if (matches) return true;
     }
     return false;
+}
+
+bool ScrcpySession::raiseExternalWindow(const QString &title)
+{
+    if (!m_xcb || !m_root || xcb_connection_has_error(m_xcb))
+        return false;
+    const unsigned long window = findWindow(m_root, title, 0, false);
+    if (!window)
+        return false;
+
+    xcb_map_window(m_xcb, static_cast<xcb_window_t>(window));
+    const uint32_t stackMode = XCB_STACK_MODE_ABOVE;
+    xcb_configure_window(m_xcb, static_cast<xcb_window_t>(window),
+                         XCB_CONFIG_WINDOW_STACK_MODE, &stackMode);
+    if (m_netActiveWindow != XCB_ATOM_NONE) {
+        xcb_client_message_event_t event{};
+        event.response_type = XCB_CLIENT_MESSAGE;
+        event.window = static_cast<xcb_window_t>(window);
+        event.type = static_cast<xcb_atom_t>(m_netActiveWindow);
+        event.format = 32;
+        event.data.data32[0] = 1;
+        event.data.data32[1] = XCB_CURRENT_TIME;
+        xcb_send_event(m_xcb, 0, m_root,
+                       XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
+                       reinterpret_cast<const char *>(&event));
+    } else {
+        setInputFocus(m_xcb, static_cast<xcb_window_t>(window), XCB_INPUT_FOCUS_PARENT);
+    }
+    xcb_flush(m_xcb);
+    return true;
+}
+
+void ScrcpySession::handleDeviceConnectivity(bool online)
+{
+    updateTransportButtons();
+    updateAudioButton();
+    if (!online) {
+        if ((m_process && m_process->state() != QProcess::NotRunning)
+            || m_unexpectedMirrorExit)
+            m_resumeMirrorOnReconnect = true;
+        if (m_resumeMirrorOnReconnect)
+            setStatus(QStringLiteral("ADB disconnected; waiting to resume mirror."));
+        return;
+    }
+
+    if (m_resumeMirrorOnReconnect && !m_stopping && m_process
+        && m_process->state() == QProcess::NotRunning
+        && m_audioProcess->state() == QProcess::NotRunning) {
+        m_resumeMirrorOnReconnect = false;
+        m_unexpectedMirrorExit = false;
+        setStatus(QStringLiteral("ADB reconnected; restarting mirror..."));
+        QTimer::singleShot(300, this, [this] {
+            if (m_appPanel && m_appPanel->deviceOnline())
+                startScrcpy();
+        });
+    } else if (m_unexpectedMirrorExit) {
+        // An ordinary scrcpy failure while ADB stayed online must not loop forever.
+        m_unexpectedMirrorExit = false;
+    }
 }
 
 bool ScrcpySession::sendScrcpyShortcut(bool withShift, unsigned long keySym)
@@ -456,15 +591,19 @@ void ScrcpySession::toggleAudio()
         return;
     }
 
+    m_audioProcess->setProperty("qaketermAudioMode", QStringLiteral("playback"));
+    m_audioProcess->setProperty("qaketermAudioFallbackTried", false);
     m_audioProcess->setProgram(m_scrcpyPath);
     m_audioProcess->setArguments({
         QStringLiteral("--serial=%1").arg(m_serial),
         QStringLiteral("--no-window"),
-        QStringLiteral("--no-video"),
-        QStringLiteral("--no-control"),
+        QStringLiteral("--audio-source=playback"),
+        QStringLiteral("--audio-dup"),
+        QStringLiteral("--audio-codec=aac"),
+        QStringLiteral("--audio-buffer=200"),
         QStringLiteral("--require-audio")
     });
-    setStatus(QStringLiteral("Starting audio-only scrcpy; embedded video unchanged."));
+    setStatus(QStringLiteral("Starting playback audio forwarding; embedded video unchanged."));
     m_audioProcess->start();
     updateAudioButton();
 }
@@ -491,7 +630,8 @@ void ScrcpySession::updateTransportButtons()
 {
     const bool running = m_process->state() != QProcess::NotRunning
         || m_audioProcess->state() != QProcess::NotRunning;
-    m_startButton->setEnabled(!m_stopping && !running && isAvailable());
+    const bool connected = !m_appPanel || m_appPanel->deviceOnline();
+    m_startButton->setEnabled(!m_stopping && !running && isAvailable() && connected);
     m_stopButton->setEnabled(!m_stopping && running);
 }
 
@@ -510,8 +650,9 @@ void ScrcpySession::updateAudioButton()
     else
         m_audioButton->setText(QStringLiteral("Audio: Off"));
 
+    const bool connected = !m_appPanel || m_appPanel->deviceOnline();
     m_audioButton->setEnabled(m_embeddedWindow && m_process
-                              && m_process->state() == QProcess::Running
+                              && m_process->state() == QProcess::Running && connected
                               && !m_audioStopping && !m_stopping && state != QProcess::Starting);
 }
 
