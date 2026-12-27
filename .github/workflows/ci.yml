@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
-      packages: read
+      packages: write
       actions: read
     strategy:
       fail-fast: false
@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Pull prepared native build image
+      - name: Ensure native build image is ready
         id: image
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,12 +43,7 @@ jobs:
           source packaging/ci-common.sh
           version=$(ci_validate_release_version "$TAG")
           image=$(ci_image_ref "$ARCH")
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          if ! docker pull "$image"; then
-            echo "::error::Cannot pull $image. Run Prepare reusable build images on main before tagging."
-            exit 1
-          fi
-          test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$ARCH"
+          bash packaging/ci-prepare-build-image.sh "$ARCH" false
           image_id=$(docker image inspect --format '{{.Id}}' "$image")
           [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
           mkdir -p "$RUNNER_TEMP/qaketerm-ccache" "$RUNNER_TEMP/qaketerm-debs" "$RUNNER_TEMP/qaketerm-src"
