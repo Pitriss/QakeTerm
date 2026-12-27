@@ -146,6 +146,7 @@ private:
     void setQuakeModeSettings(const QuakeModeSettings &settings);
     void applyQuakeWindowMode();
     void updateGlobalShortcutRegistration();
+    void updateQuakeLocalShortcuts();
     QScreen *selectedQuakeScreen() const;
     QRect quakeTargetGeometry(QScreen *screen) const;
     void showQuakeWindow(bool animate = true);

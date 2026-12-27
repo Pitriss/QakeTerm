@@ -11,6 +11,7 @@
 #include <QVariantMap>
 #include <QStringList>
 #include <QUuid>
+#include <QSet>
 
 #ifdef QAKETERM_HAVE_X11
 #include <QSocketNotifier>
@@ -71,6 +72,44 @@ const QString kGlobalShortcutsInterface =
     QStringLiteral("org.freedesktop.portal.GlobalShortcuts");
 const QString kRequestInterface = QStringLiteral("org.freedesktop.portal.Request");
 const QString kSessionInterface = QStringLiteral("org.freedesktop.portal.Session");
+
+QString shortcutId(qsizetype index)
+{
+    return index == 0 ? QStringLiteral("toggle-quake-mode")
+                      : QStringLiteral("toggle-quake-mode-secondary");
+}
+
+bool hasShortcuts(const QList<QKeySequence> &sequences)
+{
+    for (const auto &sequence : sequences)
+        if (!sequence.isEmpty()) return true;
+    return false;
+}
+
+QList<QKeySequence> boundSequences(QDBusArgument shortcuts, const QList<QKeySequence> &requested)
+{
+    QSet<QString> ids;
+    shortcuts.beginArray();
+    while (!shortcuts.atEnd()) {
+        PortalShortcutEntry entry;
+        shortcuts >> entry;
+        ids.insert(entry.id);
+    }
+    shortcuts.endArray();
+    QList<QKeySequence> result;
+    for (qsizetype i = 0; i < requested.size(); ++i)
+        if (!requested.at(i).isEmpty() && ids.contains(shortcutId(i)))
+            result.append(requested.at(i));
+    return result;
+}
+
+qsizetype configuredCount(const QList<QKeySequence> &sequences)
+{
+    qsizetype count = 0;
+    for (const auto &sequence : sequences)
+        if (!sequence.isEmpty()) ++count;
+    return count;
+}
 
 QString xkbKeyName(QString key)
 {
@@ -196,72 +235,82 @@ GlobalShortcutManager::~GlobalShortcutManager()
 #endif
 }
 
-void GlobalShortcutManager::registerShortcut(const QKeySequence &sequence)
+void GlobalShortcutManager::registerShortcuts(const QKeySequence &primary,
+                                              const QKeySequence &secondary)
 {
-    if (requestedSequence_ == sequence
-        && (registered_ || pendingOperation_ != PendingOperation::None)) {
-        return;
-    }
-
-    const bool bindingChanged = requestedSequence_ != sequence;
-    requestedSequence_ = sequence;
-    if (sequence.isEmpty()) {
+    const QList<QKeySequence> sequences{primary, secondary};
+    if (!hasShortcuts(sequences)) {
         unregisterShortcut();
         return;
     }
-    if (pendingOperation_ != PendingOperation::None) {
+    if (requestedSequences_ == sequences
+        && (registered_ || pendingOperation_ != PendingOperation::None))
         return;
-    }
+
+    const bool bindingChanged = requestedSequences_ != sequences;
+    requestedSequences_ = sequences;
+    if (pendingOperation_ != PendingOperation::None)
+        return;
 
     if (bindingChanged) {
-        const bool wasRegistered = registered_;
         unregisterX11Shortcut();
-        registered_ = false;
         portalRegistered_ = false;
         closeSession();
-        if (wasRegistered) {
-            emit registrationChanged(false);
-        }
+        setRegisteredSequences({});
     }
 
 #ifdef QAKETERM_HAVE_X11
     if (QGuiApplication::platformName().compare(QStringLiteral("xcb"),
                                                  Qt::CaseInsensitive) == 0) {
-        if (registerX11Shortcut(sequence)) {
-            registered_ = true;
-            emit registrationChanged(true);
+        QList<QKeySequence> bound;
+        for (const auto &sequence : sequences) {
+            if (!sequence.isEmpty() && registerX11Shortcut(sequence))
+                bound.append(sequence);
+        }
+        if (!bound.isEmpty()) {
+            setRegisteredSequences(bound);
+            if (bound.size() != configuredCount(sequences))
+                emit errorOccurred(tr("One Quake shortcut could not be registered globally."));
             return;
         }
     }
 #endif
 
     if (!bus_.isConnected()) {
-        fail(tr("No supported global-shortcut backend could register the selected key."));
+        fail(tr("No supported global-shortcut backend could register the selected keys."));
         return;
     }
-    if (sessionHandle_.path().isEmpty()) {
+    if (sessionHandle_.path().isEmpty())
         createSession();
-    }
 }
 
 void GlobalShortcutManager::unregisterShortcut()
 {
-    requestedSequence_ = QKeySequence();
+    requestedSequences_.clear();
     unregisterX11Shortcut();
-    const bool wasRegistered = registered_;
-    registered_ = false;
     portalRegistered_ = false;
-    if (wasRegistered) {
-        emit registrationChanged(false);
-    }
-    if (pendingOperation_ == PendingOperation::None) {
+    setRegisteredSequences({});
+    if (pendingOperation_ == PendingOperation::None)
         closeSession();
-    }
 }
 
 bool GlobalShortcutManager::isRegistered() const
 {
     return registered_;
+}
+
+bool GlobalShortcutManager::isSequenceRegistered(const QKeySequence &sequence) const
+{
+    return !sequence.isEmpty() && registeredSequences_.contains(sequence);
+}
+
+void GlobalShortcutManager::setRegisteredSequences(const QList<QKeySequence> &sequences)
+{
+    if (registeredSequences_ == sequences)
+        return;
+    registeredSequences_ = sequences;
+    registered_ = !registeredSequences_.isEmpty();
+    emit registrationChanged(registered_);
 }
 
 void GlobalShortcutManager::createSession()
@@ -297,22 +346,25 @@ void GlobalShortcutManager::createSessionFinished(QDBusPendingCallWatcher *watch
 
 void GlobalShortcutManager::bindShortcut()
 {
-    if (requestedSequence_.isEmpty() || sessionHandle_.path().isEmpty()) {
+    if (!hasShortcuts(requestedSequences_) || sessionHandle_.path().isEmpty())
         return;
-    }
-
-    QVariantMap properties;
-    properties.insert(QStringLiteral("description"), tr("Show or hide QakeTerm"));
-    properties.insert(QStringLiteral("preferred_trigger"), xdgTrigger(requestedSequence_));
-    const PortalShortcutEntry entry{QStringLiteral("toggle-quake-mode"), properties};
 
     QDBusArgument shortcutArray;
     shortcutArray.beginArray(qMetaTypeId<PortalShortcutEntry>());
-    shortcutArray << entry;
+    for (qsizetype i = 0; i < requestedSequences_.size(); ++i) {
+        const auto &sequence = requestedSequences_.at(i);
+        if (sequence.isEmpty())
+            continue;
+        QVariantMap properties;
+        properties.insert(QStringLiteral("description"), i == 0
+            ? tr("Show or hide QakeTerm") : tr("Show or hide QakeTerm (secondary)"));
+        properties.insert(QStringLiteral("preferred_trigger"), xdgTrigger(sequence));
+        shortcutArray << PortalShortcutEntry{shortcutId(i), properties};
+    }
     shortcutArray.endArray();
 
     pendingOperation_ = PendingOperation::BindShortcuts;
-    bindingSequence_ = requestedSequence_;
+    bindingSequences_ = requestedSequences_;
     QDBusMessage message = QDBusMessage::createMethodCall(
         kPortalService, kPortalPath, kGlobalShortcutsInterface,
         QStringLiteral("BindShortcuts"));
@@ -365,14 +417,14 @@ void GlobalShortcutManager::handleRequestResponse(uint response, const QVariantM
     pendingOperation_ = PendingOperation::None;
     if (response != 0) {
         if (operation == PendingOperation::BindShortcuts
-            && !requestedSequence_.isEmpty() && bindingSequence_ != requestedSequence_) {
+            && hasShortcuts(requestedSequences_) && bindingSequences_ != requestedSequences_) {
             closeSession();
             createSession();
             return;
         }
         fail(response == 1 ? tr("The desktop cancelled the global shortcut request.")
                            : tr("The desktop denied or failed the global shortcut request."));
-        if (operation == PendingOperation::BindShortcuts || requestedSequence_.isEmpty()) {
+        if (operation == PendingOperation::BindShortcuts || !hasShortcuts(requestedSequences_)) {
             closeSession();
         }
         return;
@@ -395,7 +447,7 @@ void GlobalShortcutManager::handleRequestResponse(uint response, const QVariantM
         bus_.connect(kPortalService, sessionSignalPath_, kSessionInterface,
                      QStringLiteral("Closed"), this,
                      SLOT(handleSessionClosed(QVariantMap)));
-        if (requestedSequence_.isEmpty()) {
+        if (!hasShortcuts(requestedSequences_)) {
             closeSession();
         } else {
             bindShortcut();
@@ -404,55 +456,47 @@ void GlobalShortcutManager::handleRequestResponse(uint response, const QVariantM
     }
 
     if (operation == PendingOperation::BindShortcuts) {
-        if (requestedSequence_.isEmpty()) {
+        if (!hasShortcuts(requestedSequences_)) {
             closeSession();
+            return;
+        }
+        if (bindingSequences_ != requestedSequences_) {
+            closeSession();
+            setRegisteredSequences({});
+            createSession();
             return;
         }
         const QVariant shortcutsValue = results.value(QStringLiteral("shortcuts"));
         if (!shortcutsValue.canConvert<QDBusArgument>()) {
-            fail(tr("The desktop did not return the bound global shortcut."));
+            fail(tr("The desktop did not return the bound global shortcuts."));
             closeSession();
             return;
         }
-        QDBusArgument shortcuts = shortcutsValue.value<QDBusArgument>();
-        shortcuts.beginArray();
-        bool shortcutBound = false;
-        while (!shortcuts.atEnd()) {
-            PortalShortcutEntry entry;
-            shortcuts >> entry;
-            shortcutBound = shortcutBound
-                || entry.id == QStringLiteral("toggle-quake-mode");
-        }
-        shortcuts.endArray();
-        if (!shortcutBound) {
-            fail(tr("The desktop did not bind the requested Quake mode shortcut."));
+        const auto bound = boundSequences(shortcutsValue.value<QDBusArgument>(), bindingSequences_);
+        if (bound.isEmpty()) {
+            fail(tr("The desktop did not bind any requested Quake mode shortcut."));
             closeSession();
             return;
         }
-        const bool changed = !registered_;
-        registered_ = true;
         portalRegistered_ = true;
-        if (changed) {
-            emit registrationChanged(true);
-        }
-        if (bindingSequence_ != requestedSequence_) {
-            registered_ = false;
-            portalRegistered_ = false;
-            closeSession();
-            emit registrationChanged(false);
-            createSession();
-        }
+        setRegisteredSequences(bound);
+        if (bound.size() != configuredCount(requestedSequences_))
+            emit errorOccurred(tr("The desktop did not bind one requested Quake shortcut."));
     }
 }
 
 void GlobalShortcutManager::handleActivated(const QDBusObjectPath &sessionHandle,
-                                            const QString &shortcutId,
+                                            const QString &id,
                                             qulonglong,
                                             const QVariantMap &options)
 {
-    if (portalRegistered_ && sessionHandle.path() == sessionHandle_.path()
-        && shortcutId == QStringLiteral("toggle-quake-mode")) {
-        emit activated(options.value(QStringLiteral("activation_token")).toString());
+    if (!portalRegistered_ || sessionHandle.path() != sessionHandle_.path())
+        return;
+    for (qsizetype i = 0; i < bindingSequences_.size(); ++i) {
+        if (id == shortcutId(i) && isSequenceRegistered(bindingSequences_.at(i))) {
+            emit activated(options.value(QStringLiteral("activation_token")).toString());
+            return;
+        }
     }
 }
 
@@ -473,28 +517,19 @@ void GlobalShortcutManager::handleShortcutsChanged(const QDBusMessage &message)
         return;
     }
 
-    QDBusArgument shortcuts = arguments.at(1).value<QDBusArgument>();
-    shortcuts.beginArray();
-    bool shortcutBound = false;
-    while (!shortcuts.atEnd()) {
-        PortalShortcutEntry entry;
-        shortcuts >> entry;
-        shortcutBound = shortcutBound || entry.id == QStringLiteral("toggle-quake-mode");
-    }
-    shortcuts.endArray();
-    if (shortcutBound) {
+    const auto bound = boundSequences(arguments.at(1).value<QDBusArgument>(), bindingSequences_);
+    if (bound == registeredSequences_)
+        return;
+    setRegisteredSequences(bound);
+    if (!bound.isEmpty()) {
+        if (bound.size() != configuredCount(requestedSequences_))
+            emit errorOccurred(tr("The desktop removed one Quake mode global shortcut."));
         return;
     }
-
-    const bool wasRegistered = registered_;
-    registered_ = false;
     portalRegistered_ = false;
     closeSession();
-    if (wasRegistered) {
-        emit registrationChanged(false);
-    }
     emit sessionClosed();
-    emit errorOccurred(tr("The desktop removed the Quake mode global shortcut."));
+    emit errorOccurred(tr("The desktop removed all Quake mode global shortcuts."));
 }
 
 void GlobalShortcutManager::handleSessionClosed(const QVariantMap &)
@@ -507,10 +542,7 @@ void GlobalShortcutManager::handleSessionClosed(const QVariantMap &)
     sessionSignalPath_.clear();
     sessionHandle_ = QDBusObjectPath();
     portalRegistered_ = false;
-    if (registered_) {
-        registered_ = false;
-        emit registrationChanged(false);
-    }
+    setRegisteredSequences({});
     emit sessionClosed();
     emit errorOccurred(tr("The desktop closed the global-shortcut session."));
 }
@@ -537,11 +569,8 @@ void GlobalShortcutManager::closeSession()
 
 void GlobalShortcutManager::fail(const QString &message)
 {
-    if (registered_) {
-        registered_ = false;
-        emit registrationChanged(false);
-    }
     portalRegistered_ = false;
+    setRegisteredSequences({});
     emit errorOccurred(message);
 }
 
@@ -583,6 +612,9 @@ bool GlobalShortcutManager::registerX11Shortcut(const QKeySequence &sequence)
     if (keycode == 0) {
         return false;
     }
+    for (const auto &binding : x11Bindings_)
+        if (binding.keycode == keycode && binding.modifiers == xModifiers)
+            return false;
 
     const unsigned int lockMasks[] = {0, LockMask, x11NumLockMask_,
                                       LockMask | x11NumLockMask_};
@@ -616,9 +648,7 @@ bool GlobalShortcutManager::registerX11Shortcut(const QKeySequence &sequence)
         return false;
     }
 
-    x11Keycode_ = keycode;
-    x11Modifiers_ = xModifiers;
-    x11Registered_ = true;
+    x11Bindings_.append(X11Binding{keycode, xModifiers, false});
     return true;
 #else
     Q_UNUSED(sequence)
@@ -629,43 +659,38 @@ bool GlobalShortcutManager::registerX11Shortcut(const QKeySequence &sequence)
 void GlobalShortcutManager::unregisterX11Shortcut()
 {
 #ifdef QAKETERM_HAVE_X11
-    if (!x11Display_ || !x11Registered_) {
+    if (!x11Display_ || x11Bindings_.isEmpty())
         return;
-    }
     Display *display = static_cast<Display *>(x11Display_);
     const unsigned int lockMasks[] = {0, LockMask, x11NumLockMask_,
                                       LockMask | x11NumLockMask_};
-    for (int i = 0; i < 4; ++i) {
-        bool duplicate = false;
-        for (int previous = 0; previous < i; ++previous) {
-            duplicate = duplicate || lockMasks[previous] == lockMasks[i];
-        }
-        if (!duplicate) {
-            XUngrabKey(display, x11Keycode_, x11Modifiers_ | lockMasks[i],
-                       static_cast<Window>(x11RootWindow_));
+    for (const auto &binding : x11Bindings_) {
+        for (int i = 0; i < 4; ++i) {
+            bool duplicate = false;
+            for (int previous = 0; previous < i; ++previous)
+                duplicate = duplicate || lockMasks[previous] == lockMasks[i];
+            if (!duplicate) {
+                XUngrabKey(display, binding.keycode, binding.modifiers | lockMasks[i],
+                           static_cast<Window>(x11RootWindow_));
+            }
         }
     }
     XSync(display, False);
-    x11Registered_ = false;
-    x11KeyDown_ = false;
-    x11Keycode_ = 0;
-    x11Modifiers_ = 0;
+    x11Bindings_.clear();
 #endif
 }
 
 void GlobalShortcutManager::processX11Events()
 {
 #ifdef QAKETERM_HAVE_X11
-    if (!x11Display_) {
+    if (!x11Display_)
         return;
-    }
     Display *display = static_cast<Display *>(x11Display_);
     while (XPending(display) > 0) {
         XEvent event;
         XNextEvent(display, &event);
-        if (!x11Registered_ || event.xkey.keycode != x11Keycode_) {
+        if (event.type != KeyPress && event.type != KeyRelease)
             continue;
-        }
         if (event.type == KeyRelease) {
             if (XPending(display) > 0) {
                 XEvent nextEvent;
@@ -677,10 +702,21 @@ void GlobalShortcutManager::processX11Events()
                     continue;
                 }
             }
-            x11KeyDown_ = false;
-        } else if (event.type == KeyPress && !x11KeyDown_) {
-            x11KeyDown_ = true;
-            emit activated(QString());
+            // Modifiers may have been released before the key itself.
+            for (auto &binding : x11Bindings_)
+                if (binding.keycode == event.xkey.keycode)
+                    binding.keyDown = false;
+            continue;
+        }
+        const unsigned int modifiers = event.xkey.state
+            & (ControlMask | ShiftMask | Mod1Mask | Mod4Mask);
+        for (auto &binding : x11Bindings_) {
+            if (binding.keycode == event.xkey.keycode
+                && binding.modifiers == modifiers && !binding.keyDown) {
+                binding.keyDown = true;
+                emit activated(QString());
+                break;
+            }
         }
     }
 #endif

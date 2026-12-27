@@ -31,6 +31,7 @@ private slots:
         QVERIFY(values.value(QStringLiteral("manageProfiles")).isEmpty());
         QCOMPARE(values.value(QStringLiteral("toggleQuakeMode")),
                  QKeySequence(Qt::Key_F12));
+        QVERIFY(values.value(QStringLiteral("toggleQuakeModeSecondary")).isEmpty());
         QCOMPARE(values.value(QStringLiteral("quakeIncreaseHeight")),
                  QKeySequence(QStringLiteral("Ctrl+Alt+Up")));
         QCOMPARE(values.value(QStringLiteral("quakeDecreaseHeight")),
@@ -135,6 +136,32 @@ private slots:
         QString error;
         QVERIFY(!ShortcutSettings::validate(values, &error));
         QVERIFY(error.contains(QStringLiteral("single key combination")));
+    }
+
+    void secondaryQuakeShortcutRoundTripAndValidation()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings settings(directory.filePath(QStringLiteral("ui.ini")), QSettings::IniFormat);
+        auto values = ShortcutSettings::defaults();
+        const QString primary = QStringLiteral("toggleQuakeMode");
+        const QString secondary = QStringLiteral("toggleQuakeModeSecondary");
+        values[secondary] = QKeySequence(QStringLiteral("Ctrl+Space"));
+        QVERIFY(ShortcutSettings::save(settings, values));
+        QVERIFY(ShortcutSettings::load(settings) == values);
+        values[primary] = QKeySequence();
+        QVERIFY(ShortcutSettings::save(settings, values));
+        QVERIFY(ShortcutSettings::load(settings) == values);
+        values[primary] = QKeySequence(Qt::Key_F12);
+        values[secondary] = values[primary];
+        QVERIFY(!ShortcutSettings::validate(values));
+        values[secondary] = QKeySequence(QStringLiteral("Ctrl+K, Ctrl+Q"));
+        QVERIFY(!ShortcutSettings::validate(values));
+        settings.setValue(QStringLiteral("shortcuts/toggleQuakeMode"), QStringLiteral("F12"));
+        settings.setValue(QStringLiteral("shortcuts/toggleQuakeModeSecondary"), QStringLiteral("F12"));
+        const auto loaded = ShortcutSettings::load(settings);
+        QCOMPARE(loaded.value(primary), QKeySequence(Qt::Key_F12));
+        QVERIFY(loaded.value(secondary).isEmpty());
     }
 
     void emptyShortcutsDoNotConflict()

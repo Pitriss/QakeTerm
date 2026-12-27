@@ -18,7 +18,7 @@ ShortcutSettingsEditor::ShortcutSettingsEditor(
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     auto *description = new QLabel(
-        tr("Window shortcuts work while QakeTerm is active. The Quake mode toggle is "
+        tr("Window shortcuts work while QakeTerm is active. Both Quake mode toggles are "
            "registered globally through X11 or the desktop portal on Wayland."), this);
     description->setWordWrap(true);
     layout->addWidget(description);

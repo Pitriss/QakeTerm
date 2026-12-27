@@ -29,6 +29,8 @@ QList<ShortcutDefinition> ShortcutSettings::definitions()
          QKeySequence(QKeySequence::Quit)},
         {QStringLiteral("toggleQuakeMode"), QObject::tr("Toggle Quake mode (global)"),
          QKeySequence(Qt::Key_F12), true},
+        {QStringLiteral("toggleQuakeModeSecondary"), QObject::tr("Toggle Quake mode (secondary global)"),
+         QKeySequence(), true},
         {QStringLiteral("quakeIncreaseHeight"), QObject::tr("Quake mode: increase height"),
          QKeySequence(QStringLiteral("Ctrl+Alt+Up"))},
         {QStringLiteral("quakeDecreaseHeight"), QObject::tr("Quake mode: decrease height"),
@@ -75,9 +77,25 @@ QHash<QString, QKeySequence> ShortcutSettings::load(QSettings &settings)
         }
     }
     settings.endGroup();
-    const QKeySequence globalToggle = result.value(QStringLiteral("toggleQuakeMode"));
-    if (!globalToggle.isEmpty() && globalToggle.count() != 1) {
-        result.insert(QStringLiteral("toggleQuakeMode"), QKeySequence(Qt::Key_F12));
+    for (const auto &definition : definitions()) {
+        if (definition.global && result.value(definition.id).count() > 1)
+            result.insert(definition.id, definition.defaultSequence);
+    }
+    // An invalid externally edited secondary must never disable the primary.
+    const QString secondaryId = QStringLiteral("toggleQuakeModeSecondary");
+    const auto secondary = result.value(secondaryId);
+    if (!secondary.isEmpty()) {
+        bool conflict = false;
+        for (auto it = result.cbegin(); it != result.cend(); ++it) {
+            if (it.key() != secondaryId && !it.value().isEmpty()
+                && (secondary.matches(it.value()) != QKeySequence::NoMatch
+                    || it.value().matches(secondary) != QKeySequence::NoMatch)) {
+                conflict = true;
+                break;
+            }
+        }
+        if (conflict)
+            result.insert(secondaryId, QKeySequence());
     }
     // Upgrading must not introduce a conflict with existing custom shortcuts.
     // In that case leave the new action unassigned until the user chooses one.
@@ -132,8 +150,7 @@ bool ShortcutSettings::validate(const QHash<QString, QKeySequence> &sequences,
         if (firstSequence.isEmpty()) {
             continue;
         }
-        if (items.at(first).id == QStringLiteral("toggleQuakeMode")
-            && firstSequence.count() != 1) {
+        if (items.at(first).global && firstSequence.count() != 1) {
             if (error) {
                 *error = QObject::tr("The global Quake shortcut must be a single key combination.");
             }

@@ -6,6 +6,7 @@
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QKeySequence>
+#include <QList>
 #include <QVariantMap>
 
 class QDBusPendingCallWatcher;
@@ -20,9 +21,10 @@ public:
                                    QObject *parent = nullptr);
     ~GlobalShortcutManager() override;
 
-    void registerShortcut(const QKeySequence &sequence);
+    void registerShortcuts(const QKeySequence &primary, const QKeySequence &secondary);
     void unregisterShortcut();
     bool isRegistered() const;
+    bool isSequenceRegistered(const QKeySequence &sequence) const;
 
 signals:
     void activated(const QString &activationToken);
@@ -46,6 +48,7 @@ private:
 
     void createSession();
     void bindShortcut();
+    void setRegisteredSequences(const QList<QKeySequence> &sequences);
     void watchRequest(const QDBusObjectPath &requestPath, PendingOperation operation);
     void closeSession();
     void fail(const QString &message);
@@ -57,8 +60,9 @@ private:
     QDBusObjectPath sessionHandle_;
     QString requestPath_;
     QString sessionSignalPath_;
-    QKeySequence requestedSequence_;
-    QKeySequence bindingSequence_;
+    QList<QKeySequence> requestedSequences_;
+    QList<QKeySequence> bindingSequences_;
+    QList<QKeySequence> registeredSequences_;
     PendingOperation pendingOperation_ = PendingOperation::None;
     bool registered_ = false;
     bool portalRegistered_ = false;
@@ -66,11 +70,13 @@ private:
 #ifdef QAKETERM_HAVE_X11
     void *x11Display_ = nullptr;
     unsigned long x11RootWindow_ = 0;
-    unsigned int x11Keycode_ = 0;
-    unsigned int x11Modifiers_ = 0;
+    struct X11Binding {
+        unsigned int keycode = 0;
+        unsigned int modifiers = 0;
+        bool keyDown = false;
+    };
+    QList<X11Binding> x11Bindings_;
     unsigned int x11NumLockMask_ = 0;
     QSocketNotifier *x11Notifier_ = nullptr;
-    bool x11Registered_ = false;
-    bool x11KeyDown_ = false;
 #endif
 };

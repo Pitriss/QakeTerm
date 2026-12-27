@@ -357,8 +357,7 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
     });
     connect(globalShortcutManager_, &GlobalShortcutManager::registrationChanged,
             this, [this](bool registered) {
-        toggleQuakeModeAction_->setShortcut(registered || !quakeSettings_.enabled
-            ? QKeySequence() : shortcutSequences_.value(QStringLiteral("toggleQuakeMode")));
+        updateQuakeLocalShortcuts();
         if (registered) {
             statusBar()->showMessage(tr("Global Quake mode shortcut is active."), 4000);
             if (quakeStartupHidePending_ && quakeSettings_.enabled && isVisible()) {
@@ -378,11 +377,11 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
     connect(globalShortcutManager_, &GlobalShortcutManager::errorOccurred,
             this, [this](const QString &message) {
         quakeStartupHidePending_ = false;
-        toggleQuakeModeAction_->setShortcut(quakeSettings_.enabled
-            ? shortcutSequences_.value(QStringLiteral("toggleQuakeMode")) : QKeySequence());
-        statusBar()->showMessage(tr("Global shortcut unavailable: %1. Use the tray icon if "
-                                    "available; otherwise QakeTerm stays visible.")
-                                     .arg(message), 12000);
+        updateQuakeLocalShortcuts();
+        statusBar()->showMessage(globalShortcutManager_->isRegistered()
+            ? tr("Some global shortcuts are unavailable: %1").arg(message)
+            : tr("Global shortcut unavailable: %1. Use the tray icon if available; "
+                 "otherwise QakeTerm stays visible.").arg(message), 12000);
         syncTrayRecovery();
     });
 
@@ -1591,7 +1590,8 @@ void MainWindow::setQuakeModeSettings(const QuakeModeSettings &settings)
         if (quakeSettings_.enabled) {
             showQuakeWindow(false);
             if (globalShortcutManager_ && !globalShortcutManager_->isRegistered()
-                && !shortcutSequences_.value(QStringLiteral("toggleQuakeMode")).isEmpty()) {
+                && (!shortcutSequences_.value(QStringLiteral("toggleQuakeMode")).isEmpty()
+                    || !shortcutSequences_.value(QStringLiteral("toggleQuakeModeSecondary")).isEmpty())) {
                 statusBar()->showMessage(tr("Quake mode enabled. Registering global shortcut…"), 5000);
             }
         }
@@ -1675,31 +1675,42 @@ void MainWindow::applyQuakeWindowMode()
     quakeTargetVisible_ = true;
 }
 
+void MainWindow::updateQuakeLocalShortcuts()
+{
+    QList<QKeySequence> local;
+    if (quakeSettings_.enabled) {
+        for (const auto &id : {QStringLiteral("toggleQuakeMode"),
+                               QStringLiteral("toggleQuakeModeSecondary")}) {
+            const auto sequence = shortcutSequences_.value(id);
+            if (!sequence.isEmpty() && sequence.count() == 1
+                && (!globalShortcutManager_ || !globalShortcutManager_->isSequenceRegistered(sequence)))
+                local.append(sequence);
+        }
+    }
+    toggleQuakeModeAction_->setShortcuts(local);
+}
+
 void MainWindow::updateGlobalShortcutRegistration()
 {
-    if (!globalShortcutManager_) {
+    if (!globalShortcutManager_)
         return;
-    }
-    const QKeySequence sequence = shortcutSequences_.value(QStringLiteral("toggleQuakeMode"));
-    if (!quakeSettings_.enabled || sequence.isEmpty()) {
+    const auto primary = shortcutSequences_.value(QStringLiteral("toggleQuakeMode"));
+    const auto secondary = shortcutSequences_.value(QStringLiteral("toggleQuakeModeSecondary"));
+    if (!quakeSettings_.enabled || (primary.isEmpty() && secondary.isEmpty())) {
         globalShortcutManager_->unregisterShortcut();
-        toggleQuakeModeAction_->setShortcut(QKeySequence());
-        if (quakeSettings_.enabled && sequence.isEmpty()) {
-            statusBar()->showMessage(tr("No global Quake toggle is configured; the window will remain visible."),
-                                     8000);
-        }
+        toggleQuakeModeAction_->setShortcuts(QList<QKeySequence>{});
+        if (quakeSettings_.enabled)
+            statusBar()->showMessage(tr("No global Quake toggle is configured; the window will remain visible."), 8000);
         return;
     }
-    if (sequence.count() != 1) {
+    if (primary.count() > 1 || secondary.count() > 1) {
         globalShortcutManager_->unregisterShortcut();
-        toggleQuakeModeAction_->setShortcut(QKeySequence());
-        statusBar()->showMessage(tr("The global Quake shortcut must be a single key combination."),
-                                 8000);
+        toggleQuakeModeAction_->setShortcuts(QList<QKeySequence>{});
+        statusBar()->showMessage(tr("The global Quake shortcuts must each be a single key combination."), 8000);
         return;
     }
-    globalShortcutManager_->registerShortcut(sequence);
-    toggleQuakeModeAction_->setShortcut(globalShortcutManager_->isRegistered()
-        ? QKeySequence() : sequence);
+    globalShortcutManager_->registerShortcuts(primary, secondary);
+    updateQuakeLocalShortcuts();
 }
 
 QScreen *MainWindow::selectedQuakeScreen() const
