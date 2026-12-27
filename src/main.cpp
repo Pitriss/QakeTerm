@@ -3,6 +3,7 @@
 #include "config/ProfileStore.h"
 #include "session/SessionUriRouter.h"
 #include "session/SessionInstance.h"
+#include "session/SessionInstanceLock.h"
 #include "session/SessionProvider.h"
 #include "session/SessionProviderRegistry.h"
 
@@ -12,7 +13,7 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDir>
-#include <QLockFile>
+#include <QFile>
 #include <QProcess>
 #include <QMessageBox>
 #include <QStringList>
@@ -141,18 +142,18 @@ int main(int argc, char *argv[])
                                 "Check the other instance and the session D-Bus."));
     };
 
-    // A lifetime lock also protects profiles if the session bus is absent,
-    // or if the same configuration is used from another desktop session.
-    // It is distinct from the optional terminal-session persistence lock.
+    // A kernel lifetime lock protects profiles even without session D-Bus.
+    // Use a new inode name: legacy instance.lock files contain machine/boot
+    // metadata and may have been copied from another system. Never delete them.
     if (!QDir().mkpath(configDirectory))
         return fail(QObject::tr("Could not create the QakeTerm configuration directory."));
-    QLockFile instanceLock(configDirectory + QStringLiteral("/instance.lock"));
-    instanceLock.setStaleLockTime(0);
-    if (!instanceLock.tryLock(0)) {
-        if (instanceLock.error() == QLockFile::LockFailedError)
-            return activatePrimary();
+    SessionInstanceLock instanceLock;
+    const QByteArray lockPath = QFile::encodeName(configDirectory + QStringLiteral("/instance.flock"));
+    const auto lockResult = instanceLock.tryLock(lockPath.constData());
+    if (lockResult == SessionInstanceLock::Result::Busy)
+        return activatePrimary();
+    if (lockResult != SessionInstanceLock::Result::Acquired)
         return fail(QObject::tr("Could not acquire the QakeTerm instance lock."));
-    }
 
     SessionUriRouter router;
     bool ownsService = false;

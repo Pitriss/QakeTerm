@@ -16,6 +16,7 @@ add_executable(qaketerm
     session/SessionUri.h
     session/SessionUriRouter.h
     session/SessionInstance.h
+    session/SessionInstanceLock.h
     session/SessionProviderRegistry.cpp
     session/SessionProviderRegistry.h
     session/SessionPage.cpp
@@ -127,6 +128,15 @@ if(BUILD_TESTING)
     set_target_properties(qaketerm-saved-connections-test PROPERTIES
         AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
     add_test(NAME qaketerm-saved-connections COMMAND qaketerm-saved-connections-test)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(qaketerm-session-instance-lock-test session/tst_session_instance_lock.cpp
+        session/SessionInstanceLock.h)
+    set_target_properties(qaketerm-session-instance-lock-test PROPERTIES
+        AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    add_test(NAME qaketerm-session-instance-lock COMMAND qaketerm-session-instance-lock-test)
+    set_tests_properties(qaketerm-session-instance-lock PROPERTIES TIMEOUT 10)
 endif()
 
 if(BUILD_TESTING)
