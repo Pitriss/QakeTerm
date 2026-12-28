@@ -1,4 +1,5 @@
 #include "SavedConnections.h"
+#include "SessionGroupPaths.h"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -56,6 +57,50 @@ int main(int argc, char **argv)
           "reload after concurrent modification");
     check(second.changedOnDisk(changed, &error) && !changed, "reload refreshes external change snapshot");
     check(second.save({}, &error) && first.load(entries, &error) && entries.isEmpty(), "delete last profile");
+    check(first.groups().contains(QStringLiteral("Mobile")) && first.groups().contains(QStringLiteral("Servers")),
+          "groups survive removal of their last connection");
+    auto nested = android;
+    nested.group = QStringLiteral("Lab/Phones");
+    auto unrelated = vmrc;
+    unrelated.group = QStringLiteral("Lab2");
+    QList<SavedConnection> grouped{nested, unrelated};
+    QStringList groups{QStringLiteral("Lab/Phones/Empty"), QStringLiteral("Production")};
+    groups = SessionGroupPaths::all(groups, grouped);
+    check(groups.contains(QStringLiteral("Lab")) && groups.contains(QStringLiteral("Lab/Phones")),
+          "ancestor groups inferred");
+    check(first.save(grouped, groups, &error) && second.load(entries, &error)
+          && second.groups().contains(QStringLiteral("Lab/Phones/Empty")), "empty subgroup persists");
+    groups = second.groups();
+    const auto oldGroups = groups;
+    check(!SessionGroupPaths::rename(groups, entries, QStringLiteral("Lab"), QStringLiteral("Lab/Phones/Loop")).isEmpty()
+          && groups == oldGroups, "group cannot move into itself");
+    check(!SessionGroupPaths::rename(groups, entries, QStringLiteral("Lab"), QStringLiteral("Production")).isEmpty()
+          && groups == oldGroups, "group collision cannot silently merge");
+    check(SessionGroupPaths::rename(groups, entries, QStringLiteral("Lab"), QStringLiteral("Production/Testing")).isEmpty()
+          && groups.contains(QStringLiteral("Production/Testing/Phones/Empty"))
+          && entries[0].group == QStringLiteral("Production/Testing/Phones")
+          && entries[0].id == nested.id && entries[0].options == nested.options
+          && entries[1].group == unrelated.group, "rename and reparent subtree preserving records and unrelated prefixes");
+    check(SessionGroupPaths::empty(QStringLiteral("Production/Testing/Phones/Empty"), groups, entries)
+          && !SessionGroupPaths::empty(QStringLiteral("Production/Testing"), groups, entries),
+          "only empty groups can be removed");
+    groups.removeAll(QStringLiteral("Production/Testing/Phones/Empty"));
+    check(second.save(entries, groups, &error) && first.load(entries, &error)
+          && !first.groups().contains(QStringLiteral("Production/Testing/Phones/Empty"))
+          && first.groups().contains(QStringLiteral("Production/Testing/Phones")), "empty group removal persists");
+    check(!SessionGroupPaths::valid(QStringLiteral("A//B"))
+          && !SessionGroupPaths::valid(QStringLiteral("../A"))
+          && SessionGroupPaths::parent(QStringLiteral("A//B")).isEmpty(),
+          "malformed legacy groups remain flat and new malformed paths are rejected");
+    const auto legacyPath = directory.filePath(QStringLiteral("legacy.json"));
+    QFile legacy(legacyPath);
+    if (!legacy.open(QIODevice::WriteOnly)) return 1;
+    legacy.write(R"({"version":1,"connections":[{"id":"71112a3e-979c-4402-9113-b38f1c281aab","name":"Old","group":"Old/Nested","provider":"ssh","options":{}}]})");
+    legacy.close();
+    SavedConnections legacyStore(legacyPath);
+    check(legacyStore.load(entries, &error) && entries.size() == 1
+          && legacyStore.groups().contains(QStringLiteral("Old"))
+          && legacyStore.groups().contains(QStringLiteral("Old/Nested")), "v1 file without group metadata loads unchanged");
     QFile corrupt(path);
     if (!corrupt.open(QIODevice::WriteOnly | QIODevice::Truncate)) return 1;
     const QByteArray original("{\"version\":99,\"connections\":[]}");

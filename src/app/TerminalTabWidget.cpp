@@ -1,4 +1,5 @@
 #include "TerminalTabWidget.h"
+#include "TabLabelDisplay.h"
 #include "TabCloseLockIcon.h"
 
 #include <QAction>
@@ -150,6 +151,17 @@ public:
                 syncCloseButtons();
             }
         });
+    }
+
+    void setTitleCharacterLimit(int limit)
+    {
+        if (titleLimit_ == limit) return;
+        titleLimit_ = limit;
+        const auto previous = elideMode();
+        setElideMode(previous == Qt::ElideMiddle ? Qt::ElideRight : Qt::ElideMiddle);
+        setElideMode(previous);
+        updateGeometry();
+        update();
     }
 
     void setCloseButtonMode(TerminalTabWidget::CloseButtonMode mode)
@@ -388,7 +400,9 @@ protected:
         QStyleOptionTab option;
         initStyleOption(&option, index);
         const bool verticalLabels = isVerticalTabShape();
-        const int maximumLabelExtent = maximumTabLabelExtent(fontMetrics());
+        const int maximumLabelExtent = titleLimit_ > 0
+            ? qMax(48, fontMetrics().horizontalAdvance(limitTabLabel(tabText(index), titleLimit_)) + 36)
+            : maximumTabLabelExtent(fontMetrics());
         if (verticalLabels)
             size.setHeight(qMin(size.height(), maximumLabelExtent));
         else
@@ -426,7 +440,7 @@ protected:
             option, this);
         const int occupied = (isVerticalTabShape() ? closeSize.height() : closeSize.width())
             + qMax(0, spacingMetric);
-        option->text = fontMetrics().elidedText(tabText(index), elideMode(),
+        option->text = fontMetrics().elidedText(limitTabLabel(tabText(index), titleLimit_), elideMode(),
             qMax(0, textRect.width() - occupied), Qt::TextShowMnemonic);
     }
 
@@ -601,7 +615,13 @@ private:
     bool draggingTabs_ = false;
     bool syncingCloseButtons_ = false;
     bool updatingTabConstraints_ = false;
+    int titleLimit_ = 0;
 };
+
+void TerminalTabWidget::setTitleCharacterLimit(int limit)
+{
+    tabBar_->setTitleCharacterLimit(qMax(0, limit));
+}
 
 TerminalTabWidget::TerminalTabWidget(QWidget *parent)
     : QTabWidget(parent)

@@ -32,7 +32,8 @@ Suggests:
  qaketerm-provider-rdp (= ${binary:Version}),
  qaketerm-provider-vnc (= ${binary:Version}),
  qaketerm-provider-scrcpy (= ${binary:Version}),
- qaketerm-provider-vmrc (= ${binary:Version})
+ qaketerm-provider-vmrc (= ${binary:Version}),
+ qaketerm-provider-ssh (= ${binary:Version})
 Description: standalone Qt 6 terminal manager
  QakeTerm is a standalone Qt 6 terminal manager using QTermWidget and
  configurable terminal profiles. Optional non-terminal session providers are
@@ -80,3 +81,14 @@ Depends:
 Description: VMware Remote Console session provider for QakeTerm
  Optional QakeTerm provider for embedding an externally installed VMware Remote
  Console and registering QakeTerm as a handler choice for vmrc URIs.
+
+Package: qaketerm-provider-ssh
+Architecture: any
+Depends:
+ qaketerm (= ${binary:Version}),
+ openssh-client,
+ ${shlibs:Depends},
+ ${misc:Depends}
+Description: SSH session provider and CLI for QakeTerm
+ Optional native terminal SSH provider with saved connections, Secret Service
+ passwords, qts-cli and configurable compatibility options for old servers.

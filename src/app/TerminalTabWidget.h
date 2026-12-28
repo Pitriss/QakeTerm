@@ -22,6 +22,7 @@ public:
     void setCloseButtonMode(CloseButtonMode mode);
     CloseButtonMode closeButtonMode() const;
     void refreshCloseButtons();
+    void setTitleCharacterLimit(int limit);
     void setNavigationShortcuts(const QKeySequence &next, const QKeySequence &previous);
 
 protected:

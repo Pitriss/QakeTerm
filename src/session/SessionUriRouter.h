@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QByteArray>
 #include <QString>
+#include <QUuid>
 #include <functional>
 #include <utility>
 
@@ -30,10 +31,12 @@ class SessionUriRouter final : public QObject
     Q_CLASSINFO("D-Bus Interface", "io.github.pitriss.qaketerm.SessionRouter1")
 public:
     void setHandlers(std::function<bool(const QString &)> handler,
-                     std::function<bool()> activate)
+                     std::function<bool()> activate,
+                     std::function<bool(const QString &)> openSavedSsh = {})
     {
         handler_ = std::move(handler);
         activate_ = std::move(activate);
+        openSavedSsh_ = std::move(openSavedSsh);
     }
 
 public slots:
@@ -52,7 +55,17 @@ public slots:
         return Ready() && isValidVmrcUri(uri) && handler_(uri);
     }
 
+    Q_SCRIPTABLE bool OpenSavedSsh(const QString &id)
+    {
+        if (!Ready() || !openSavedSsh_ || id.size() != 36)
+            return false;
+        const QUuid uuid(id);
+        return !uuid.isNull() && id == uuid.toString(QUuid::WithoutBraces)
+            && openSavedSsh_(id);
+    }
+
 private:
+    std::function<bool(const QString &)> openSavedSsh_;
     std::function<bool(const QString &)> handler_;
     std::function<bool()> activate_;
 };

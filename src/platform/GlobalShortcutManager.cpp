@@ -714,7 +714,9 @@ void GlobalShortcutManager::processX11Events()
             if (binding.keycode == event.xkey.keycode
                 && binding.modifiers == modifiers && !binding.keyDown) {
                 binding.keyDown = true;
+                x11ActivationTimestamp_ = static_cast<quint32>(event.xkey.time);
                 emit activated(QString());
+                x11ActivationTimestamp_ = 0;
                 break;
             }
         }

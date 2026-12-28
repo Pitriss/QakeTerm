@@ -98,7 +98,7 @@ jobs:
           set -euo pipefail
           source packaging/ci-common.sh
           base=$(ci_base_image debian13)
-          for variant in core rdp vnc scrcpy vmrc; do
+          for variant in core rdp vnc scrcpy vmrc ssh; do
             docker run --rm --shm-size=1g \
               -v "$RUNNER_TEMP/qaketerm-debs:/packages:ro" \
               -v "$RUNNER_TEMP/qaketerm-src/packaging:/ci:ro" \
@@ -111,7 +111,7 @@ jobs:
           set -euo pipefail
           source packaging/ci-common.sh
           base=$(ci_base_image devuan6)
-          for variant in core rdp vnc scrcpy vmrc; do
+          for variant in core rdp vnc scrcpy vmrc ssh; do
             docker run --rm --shm-size=1g \
               -v "$RUNNER_TEMP/qaketerm-debs:/packages:ro" \
               -v "$RUNNER_TEMP/qaketerm-src/packaging:/ci:ro" \

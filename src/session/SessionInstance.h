@@ -32,7 +32,7 @@ inline bool call(const QDBusConnection &bus, const QString &owner,
     if (owner.isEmpty())
         return false;
     auto message = QDBusMessage::createMethodCall(owner, routerPath(), routerInterface(), method);
-    if (method == QStringLiteral("OpenVmrc"))
+    if (method == QStringLiteral("OpenVmrc") || method == QStringLiteral("OpenSavedSsh"))
         message << uri;
     const QDBusReply<bool> reply = bus.call(message, QDBus::Block, timeout);
     // Never log a reply or retry a mutating call: it might already have run.

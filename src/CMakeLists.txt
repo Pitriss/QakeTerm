@@ -16,6 +16,7 @@ add_executable(qaketerm
     session/SessionUri.h
     session/SessionUriRouter.h
     session/SessionInstance.h
+    session/SessionTerminalLaunch.h
     session/SessionInstanceLock.h
     session/SessionProviderRegistry.cpp
     session/SessionProviderRegistry.h
@@ -164,4 +165,9 @@ endif()
 option(QAKETERM_BUILD_VNC_PROVIDER "Build the optional native LibVNCClient provider" OFF)
 if(QAKETERM_BUILD_VNC_PROVIDER)
     add_subdirectory(providers/vnc)
+endif()
+
+option(QAKETERM_BUILD_SSH_PROVIDER "Build the optional native SSH provider and qts-cli" OFF)
+if(QAKETERM_BUILD_SSH_PROVIDER)
+    add_subdirectory(providers/ssh)
 endif()

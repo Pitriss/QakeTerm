@@ -121,6 +121,10 @@ QuakeModeSettings QuakeModeSettings::load(QSettings &settings)
     value.followMouse = settings.value(QStringLiteral("followMouse"), value.followMouse).toBool();
     value.hideOnFocusLoss = settings.value(QStringLiteral("hideOnFocusLoss"),
                                           value.hideOnFocusLoss).toBool();
+    value.alwaysOnTop = settings.value(QStringLiteral("alwaysOnTop"), value.alwaysOnTop).toBool();
+    value.showInTaskbar = settings.value(QStringLiteral("showInTaskbar"), value.showInTaskbar).toBool();
+    value.raiseInactiveOnToggle = settings.value(QStringLiteral("raiseInactiveOnToggle"),
+                                               value.raiseInactiveOnToggle).toBool();
     value.animationDurationMs = settings.value(
         QStringLiteral("animationDurationMs"), value.animationDurationMs).toInt();
     value.geometryStep = settings.value(
@@ -152,6 +156,9 @@ bool QuakeModeSettings::save(QSettings &settings, const QuakeModeSettings &value
     settings.setValue(QStringLiteral("monitorName"), value.monitorName);
     settings.setValue(QStringLiteral("followMouse"), value.followMouse);
     settings.setValue(QStringLiteral("hideOnFocusLoss"), value.hideOnFocusLoss);
+    settings.setValue(QStringLiteral("alwaysOnTop"), value.alwaysOnTop);
+    settings.setValue(QStringLiteral("showInTaskbar"), value.showInTaskbar);
+    settings.setValue(QStringLiteral("raiseInactiveOnToggle"), value.raiseInactiveOnToggle);
     settings.setValue(QStringLiteral("animationDurationMs"), value.animationDurationMs);
     settings.setValue(QStringLiteral("geometryStep"), value.geometryStep);
     settings.setValue(QStringLiteral("geometryStepUnit"), static_cast<int>(value.geometryStepUnit));

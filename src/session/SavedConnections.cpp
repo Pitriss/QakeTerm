@@ -1,4 +1,5 @@
 #include "SavedConnections.h"
+#include "SessionGroupPaths.h"
 
 #include <QDir>
 #include <QFile>
@@ -16,6 +17,7 @@
 namespace {
 constexpr qint64 maxFileSize = 1024 * 1024;
 constexpr int maxConnections = 1000;
+constexpr int maxGroups = 4096;
 constexpr int maxOptions = 32;
 
 bool fail(QString *error, const QString &message)
@@ -95,11 +97,13 @@ bool SavedConnections::load(QList<SavedConnection> &connections, QString *error)
 {
     if (error) error->clear();
     loaded_ = false;
+    groups_.clear();
     QByteArray bytes;
     bool missing = false;
     if (!read(bytes, missing, error))
         return false;
     QList<SavedConnection> result;
+    QStringList groups;
     if (!missing) {
         QJsonParseError parse;
         const auto document = QJsonDocument::fromJson(bytes, &parse);
@@ -109,6 +113,20 @@ bool SavedConnections::load(QList<SavedConnection> &connections, QString *error)
         if (root.value(QStringLiteral("version")).toDouble(-1) != 1.0
             || !root.value(QStringLiteral("connections")).isArray())
             return fail(error, QStringLiteral("Unsupported saved connections format."));
+        // Groups are an optional backward-compatible extension to v1.
+        // Old files need no migration and derive their groups from records.
+        if (root.contains(QStringLiteral("groups"))) {
+            const auto groupValue = root.value(QStringLiteral("groups"));
+            if (!groupValue.isArray() || groupValue.toArray().size() > maxGroups)
+                return fail(error, QStringLiteral("Invalid saved groups."));
+            for (const auto &value : groupValue.toArray()) {
+                const auto group = value.toString();
+                if (!value.isString() || group.isEmpty() || !plainText(group, 256)
+                    || groups.contains(group))
+                    return fail(error, QStringLiteral("Invalid or duplicate saved group."));
+                groups.append(group);
+            }
+        }
         const auto records = root.value(QStringLiteral("connections")).toArray();
         if (records.size() > maxConnections)
             return fail(error, QStringLiteral("Too many saved connections."));
@@ -141,6 +159,7 @@ bool SavedConnections::load(QList<SavedConnection> &connections, QString *error)
             return fail(error, invalid);
     }
     connections = result;
+    groups_ = SessionGroupPaths::all(groups, result);
     loadedBytes_ = bytes;
     loadedMissing_ = missing;
     loaded_ = true;
@@ -164,12 +183,26 @@ bool SavedConnections::changedOnDisk(bool &changed, QString *error) const
 
 bool SavedConnections::save(const QList<SavedConnection> &connections, QString *error)
 {
+    return save(connections, groups_, error);
+}
+
+bool SavedConnections::save(const QList<SavedConnection> &connections, const QStringList &groups, QString *error)
+{
     if (error) error->clear();
     if (!loaded_)
         return fail(error, QStringLiteral("Reload saved connections before writing."));
     const QString invalid = validate(connections);
     if (!invalid.isEmpty())
         return fail(error, invalid);
+    const auto allGroups = SessionGroupPaths::all(groups, connections);
+    if (allGroups.size() > maxGroups)
+        return fail(error, QStringLiteral("Too many saved groups."));
+    QJsonArray savedGroups;
+    for (const auto &group : allGroups) {
+        if (!plainText(group, 256))
+            return fail(error, QStringLiteral("Invalid saved group."));
+        savedGroups.append(group);
+    }
     QJsonArray records;
     for (const auto &connection : connections) {
         QJsonObject options;
@@ -180,7 +213,7 @@ bool SavedConnections::save(const QList<SavedConnection> &connections, QString *
             {QStringLiteral("provider"), connection.providerId}, {QStringLiteral("options"), options}});
     }
     const QByteArray output = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
-        {QStringLiteral("connections"), records}}).toJson(QJsonDocument::Indented);
+        {QStringLiteral("connections"), records}, {QStringLiteral("groups"), savedGroups}}).toJson(QJsonDocument::Indented);
     if (output.size() > maxFileSize)
         return fail(error, QStringLiteral("Saved connections file would be too large."));
     if (!QDir().mkpath(QFileInfo(path_).absolutePath()))
@@ -207,6 +240,7 @@ bool SavedConnections::save(const QList<SavedConnection> &connections, QString *
     if (!file.commit())
         return fail(error, QStringLiteral("Cannot commit saved connections: %1").arg(file.errorString()));
     loadedBytes_ = output;
+    groups_ = allGroups;
     loadedMissing_ = false;
     return true;
 }

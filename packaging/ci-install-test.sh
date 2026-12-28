@@ -6,7 +6,7 @@ source /ci/ci-common.sh
 distro=$1 arch=$2 version=$3 variant=$4
 ci_check_platform "$distro" "$arch"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]] || { ci_die "Invalid package version: $version"; exit 1; }
-case "$variant" in core|rdp|vnc|scrcpy|vmrc) ;; *) ci_die "Invalid package variant: $variant"; exit 2 ;; esac
+case "$variant" in core|rdp|vnc|scrcpy|vmrc|ssh) ;; *) ci_die "Invalid package variant: $variant"; exit 2 ;; esac
 
 core="/packages/qaketerm_${version}_${arch}.deb"
 (cd /packages && sha256sum --strict --check "SHA256SUMS-${arch}")
@@ -62,6 +62,7 @@ else
         rdp) command -v xfreerdp3 >/dev/null ;;
         scrcpy) command -v adb >/dev/null ;;
         vmrc) test -f /usr/share/applications/io.github.pitriss.qaketerm.vmrc.desktop ;;
+        ssh) command -v ssh >/dev/null; test -x /usr/bin/qts-cli; test -x /usr/libexec/qaketerm/qaketerm-ssh-askpass; qts-cli --help >/dev/null ;;
     esac
 fi
 

@@ -32,6 +32,7 @@ class QWidget;
 class QTermWidget;
 class TerminalPage;
 class SessionPage;
+class SessionManagerPage;
 class SessionProvider;
 class SessionProviderRegistry;
 class QTimer;
@@ -50,7 +51,9 @@ public:
                         QDBusConnection portalBus = QDBusConnection::sessionBus());
     ~MainWindow() override;
     bool openVmrcUri(const QString &uri);
+    bool openSavedSshById(const QString &id);
     bool activateExistingInstance();
+    void startInitialWindow();
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -67,6 +70,7 @@ private slots:
     void setTabPosition(int position);
     void setSideTabLayout(bool horizontal);
     void setSidePanelWidth(int width);
+    void setTabSizing(int titleLimit, int minimumWidth);
     void setTabCloseButtonMode(int mode);
     void setConfirmMultilinePasteEnabled(bool enabled);
     void editTerminalPadding();
@@ -102,13 +106,20 @@ private:
     void openNewTerminalForProfile(TerminalProfile profile);
     void setupSessionProviders(QMenu *fileMenu);
     void openProviderSession(SessionProvider *provider);
+    bool hasSshProvider() const;
+    void openSavedSsh(TerminalPage *current = nullptr);
+    bool hasSshImportProvider() const;
+    void importRunningSsh(TerminalPage *page);
+    SessionManagerPage *openSessionManager(bool activate = true);
     void addProviderSession(SessionProvider *provider, QWidget *content);
     void updateProviderTabDisplay(SessionPage *page);
     void showProviderTabContextMenu(SessionPage *page, const QPoint &globalPosition);
     void renameProviderTab(SessionPage *page);
     bool closeProviderTabsForQuit();
     TerminalPage *addSessionTab(const SavedTerminalTab &record);
-    bool startSavedTerminal(TerminalPage *page, SavedTerminalTab record);
+    bool startSavedTerminal(TerminalPage *page, SavedTerminalTab record,
+                            const TerminalProfile *overrideLaunch = nullptr);
+    bool openSshTerminalRequest(QWidget *request);
     void restoreSession();
     void setSessionPersistenceEnabled(bool enabled);
     void toggleResourceOverlay();
@@ -208,7 +219,7 @@ private:
     Qt::WindowFlags normalWindowFlags_;
     QRect normalWindowGeometry_;
     bool quakeWindowFlagsApplied_ = false;
-    bool quakeInitialGeometryApplied_ = false;
+    bool startupInitialized_ = false;
     bool quakeStartupHidePending_ = false;
     bool quakeTargetVisible_ = true;
     bool quakeFocusWasOwned_ = false;
@@ -217,6 +228,8 @@ private:
     MultilinePasteConfirmationFilter *multilinePasteConfirmationFilter_ = nullptr;
     int terminalPadding_ = 6;
     int sidePanelWidth_ = 210;
+    int titleCharacterLimit_ = 0;
+    int minimumTabWidth_ = 80;
     bool sideHorizontalButtons_ = false;
     bool confirmMultilinePaste_ = true;
     QHash<QWidget *, QString> manualTabTitles_;

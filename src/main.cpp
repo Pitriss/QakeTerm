@@ -177,9 +177,10 @@ int main(int argc, char *argv[])
     ColorSchemeCatalog::initialize();
 
     MainWindow window(nullptr, portalBus);
-    window.show();
+    window.startInitialWindow();
     router.setHandlers([&window](const QString &request) { return window.openVmrcUri(request); },
-                       [&window] { return window.activateExistingInstance(); });
+                       [&window] { return window.activateExistingInstance(); },
+                       [&window](const QString &id) { return window.openSavedSshById(id); });
     const int result = app.exec();
     router.setHandlers({}, {});
     if (ownsService) {

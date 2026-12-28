@@ -1,6 +1,8 @@
 #include "MainWindow.h"
 #include "TerminalPage.h"
 #include "../session/SessionPage.h"
+#include "../session/SessionTerminalLaunch.h"
+#include "../session/SshDisplayHostname.h"
 #include "SettingsPage.h"
 #include "../terminal/TerminalWidgetFactory.h"
 
@@ -106,6 +108,56 @@ void MainWindow::openNewTerminalForProfile(TerminalProfile profile)
     saveSession();
 }
 
+bool MainWindow::openSshTerminalRequest(QWidget *request)
+{
+    const QString program = request->property("qaketermTerminalProgram").toString();
+    const QStringList args = request->property("qaketermTerminalArguments").toStringList();
+    const QString preferred = request->property("qaketermTerminalProfile").toString();
+    if (program.isEmpty() || args.size() != 3 || args.at(0) != QStringLiteral("ssh")
+        || args.at(1) != QStringLiteral("connect"))
+        return false;
+    TerminalProfile profile = selectedProfile();
+    if (!preferred.isEmpty()) {
+        bool found = false;
+        for (const auto &candidate : profiles_) {
+            if (candidate.id == preferred || candidate.name == preferred) {
+                profile = candidate;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            statusBar()->showMessage(tr("SSH terminal profile not found; using the current profile."), 8000);
+        }
+    }
+
+    SavedTerminalTab record;
+    record.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    record.launchProfileId = profile.id;
+    record.profileId = profile.id;
+    record.shellProgram = profile.shellProgram;
+    record.cwd = initialDirectory(profile);
+    // SSH tabs use live title formatting unless the user explicitly renames them.
+    // Only the normal profile is persisted. Reopening or restoring a local
+    // session never silently reconnects to an SSH server.
+    TerminalProfile initial = profile;
+    initial.shellProgram = program;
+    initial.arguments = {QStringLiteral("ssh"), QStringLiteral("terminal"), args.at(2),
+                         profile.shellProgram};
+    initial.arguments.append(profile.arguments);
+    auto *page = addSessionTab(record);
+    // Pass display-only metadata to the native terminal before its first
+    // title update. It is not persisted in the restored local-shell tab.
+    page->setProperty(SshDisplayHostname::launchHostnameProperty,
+                      request->property(SshDisplayHostname::launchHostnameProperty));
+    page->setProperty(SshDisplayHostname::launchEndpointProperty,
+                      request->property(SshDisplayHostname::launchEndpointProperty));
+    const bool started = startSavedTerminal(page, record, &initial);
+    page->setProperty(SshDisplayHostname::launchHostnameProperty, QVariant());
+    page->setProperty(SshDisplayHostname::launchEndpointProperty, QVariant());
+    return started;
+}
+
 TerminalPage *MainWindow::addSessionTab(const SavedTerminalTab &record)
 {
     auto *page = new TerminalPage(tabs_);
@@ -135,7 +187,8 @@ TerminalPage *MainWindow::addSessionTab(const SavedTerminalTab &record)
     return page;
 }
 
-bool MainWindow::startSavedTerminal(TerminalPage *page, SavedTerminalTab record)
+bool MainWindow::startSavedTerminal(TerminalPage *page, SavedTerminalTab record,
+                                    const TerminalProfile *overrideLaunch)
 {
     if (!page || tabs_->indexOf(page) < 0 || page->terminal()
         || !sessionTabs_.contains(page)) {
@@ -149,12 +202,13 @@ bool MainWindow::startSavedTerminal(TerminalPage *page, SavedTerminalTab record)
         return false;
     }
     const TerminalProfile appearanceProfile = *appearance;
-    TerminalProfile startProfile = *launch;
+    TerminalProfile startProfile = overrideLaunch ? *overrideLaunch : *launch;
     if (!record.cwd.isEmpty()) {
         startProfile.workingDirectory = record.cwd;
     }
     QString error;
-    QTermWidget *terminal = TerminalWidgetFactory::createStarted(startProfile, page, &error);
+    QTermWidget *terminal = TerminalWidgetFactory::createStarted(startProfile, page, &error,
+        overrideLaunch ? launch : nullptr);
     if (!terminal) {
         page->showStopped(tr("Cannot start terminal: %1\nChoose Full profile to use a different "
                              "profile or its configured directory.").arg(error));
@@ -183,8 +237,14 @@ bool MainWindow::startSavedTerminal(TerminalPage *page, SavedTerminalTab record)
         terminal->setHistorySize(record.scrollback);
     }
     prepareTerminalWidget(terminal);
+    if (overrideLaunch) {
+        terminal->setProperty(SshDisplayHostname::launchHostnameProperty,
+                              page->property(SshDisplayHostname::launchHostnameProperty));
+        terminal->setProperty(SshDisplayHostname::launchEndpointProperty,
+                              page->property(SshDisplayHostname::launchEndpointProperty));
+    }
     page->setTerminal(terminal);
-    record.shellProgram = startProfile.shellProgram;
+    record.shellProgram = launch->shellProgram;
     record.cwd = initialDirectory(startProfile);
     record.running = true;
     sessionTabs_.insert(page, record);

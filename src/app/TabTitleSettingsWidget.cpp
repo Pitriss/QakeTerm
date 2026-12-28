@@ -24,6 +24,10 @@ TabTitleSettingsWidget::TabTitleSettingsWidget(QWidget *parent)
         static_cast<int>(TabTitleSettings::Source::ShellOnly));
     sourceCombo_->addItem(tr("Profile name"),
         static_cast<int>(TabTitleSettings::Source::ProfileName));
+    sourceCombo_->addItem(tr("Hostname + working directory"),
+        static_cast<int>(TabTitleSettings::Source::WorkingDirectoryAndHostname));
+    sourceCombo_->addItem(tr("Hostname + foreground process"),
+        static_cast<int>(TabTitleSettings::Source::ForegroundProcessAndHostname));
 
     pathFormatCombo_ = new QComboBox(this);
     pathFormatCombo_->addItem(tr("Home-relative (~/project)"),

@@ -179,3 +179,30 @@ void configureQuakeX11Taskbar(QWidget *window, bool enabled)
     static_cast<void>(enabled);
 #endif
 }
+
+void requestQuakeX11Activation(QWidget *window, quint32 timestamp)
+{
+#ifdef QAKETERM_QUAKE_X11_NATIVE
+    if (!window || !timestamp || !qGuiApp) return;
+    auto *x11 = qGuiApp->nativeInterface<QNativeInterface::QX11Application>();
+    if (!x11 || !x11->display()) return;
+    Display *display = x11->display();
+    const Window id = static_cast<Window>(window->winId());
+    XWindowAttributes attributes{};
+    if (!id || !XGetWindowAttributes(display, id, &attributes)) return;
+    XEvent event{};
+    event.xclient.type = ClientMessage;
+    event.xclient.display = display;
+    event.xclient.window = id;
+    event.xclient.message_type = XInternAtom(display, "_NET_ACTIVE_WINDOW", False);
+    event.xclient.format = 32;
+    event.xclient.data.l[0] = 1; // Normal application, acting on user input.
+    event.xclient.data.l[1] = static_cast<long>(timestamp);
+    XSendEvent(display, attributes.root, False,
+               SubstructureRedirectMask | SubstructureNotifyMask, &event);
+    XFlush(display);
+#else
+    Q_UNUSED(window)
+    Q_UNUSED(timestamp)
+#endif
+}

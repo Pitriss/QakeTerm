@@ -37,7 +37,8 @@ int serve(QCoreApplication &app, const QString &service, const QString &log)
     QTimer::singleShot(500, &router, [&router, log] {
         router.setHandlers([log](const QString &uri) {
             return record(log, QByteArray("uri:") + uri.toUtf8());
-        }, [log] { return record(log, "activate"); });
+        }, [log] { return record(log, "activate"); },
+        [log](const QString &id) { return record(log, QByteArray("ssh:") + id.toUtf8()); });
     });
     QTimer::singleShot(15000, &app, &QCoreApplication::quit);
     const int result = app.exec();
@@ -66,16 +67,20 @@ int main(int argc, char **argv)
           "isolated configuration gets a different name");
     check(SessionInstance::serviceOwner(bus, service).isEmpty(), "no owner before startup");
 
+    const QString id = QStringLiteral("f8e21647-8c0c-4c36-ab79-56cfbcfda188");
     SessionUriRouter unready;
-    check(!unready.Ready() && !unready.Activate() && !unready.OpenVmrc(uri),
+    check(!unready.Ready() && !unready.Activate() && !unready.OpenVmrc(uri)
+          && !unready.OpenSavedSsh(id),
           "unready router rejects activation and URI");
-    unready.setHandlers([](const QString &) { return true; }, [] { return true; });
+    unready.setHandlers([](const QString &) { return true; }, [] { return true; },
+                        [](const QString &) { return true; });
     check(unready.Ready() && unready.Activate() && unready.OpenVmrc(uri)
-          && !unready.OpenVmrc(QStringLiteral("https://example.invalid")),
+          && !unready.OpenVmrc(QStringLiteral("https://example.invalid"))
+          && unready.OpenSavedSsh(id) && !unready.OpenSavedSsh(QStringLiteral("not-an-id")),
           "ready router validates requests");
     unready.setHandlers({}, {});
-    check(!unready.Ready() && !unready.Activate() && !unready.OpenVmrc(uri),
-          "cleared handlers reject requests");
+    check(!unready.Ready() && !unready.Activate() && !unready.OpenVmrc(uri)
+          && !unready.OpenSavedSsh(id), "cleared handlers reject requests");
 
     QProcess server;
     // The test primary gets only the service name and temporary log path,
@@ -93,10 +98,15 @@ int main(int argc, char **argv)
         check(!SessionInstance::call(bus, owner, QStringLiteral("OpenVmrc"),
                                       QStringLiteral("https://example.invalid"), 2000),
               "reject invalid URI over D-Bus");
+        check(SessionInstance::call(bus, owner, QStringLiteral("OpenSavedSsh"), id, 2000),
+              "send exactly one saved SSH ID over D-Bus");
+        check(!SessionInstance::call(bus, owner, QStringLiteral("OpenSavedSsh"),
+                                      QStringLiteral("not-an-id"), 2000), "reject invalid saved SSH ID");
         QFile file(log);
         check(file.open(QIODevice::ReadOnly)
-              && file.readAll() == QByteArray("activate\nuri:") + uri.toUtf8() + '\n',
-              "exactly one activation and one unmodified URI");
+              && file.readAll() == QByteArray("activate\nuri:") + uri.toUtf8()
+                    + "\nssh:" + id.toUtf8() + '\n',
+              "exactly one activation, one unmodified URI and one saved SSH ID");
     }
     server.terminate();
     if (!server.waitForFinished(2000)) {

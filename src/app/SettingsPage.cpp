@@ -162,6 +162,18 @@ SettingsPage::SettingsPage(int tabPosition,
     quakeHideOnFocusLossCheck_->setToolTip(tr("Hide Quake mode when another application "
         "takes focus, without closing terminal sessions."));
     quakeForm->addRow(QString(), quakeHideOnFocusLossCheck_);
+    quakeAlwaysOnTopCheck_ = new QCheckBox(tr("Keep Quake window above other windows"), quakePage);
+    quakeAlwaysOnTopCheck_->setObjectName(QStringLiteral("quakeAlwaysOnTopCheck"));
+    quakeForm->addRow(QString(), quakeAlwaysOnTopCheck_);
+    quakeShowInTaskbarCheck_ = new QCheckBox(tr("Show Quake window in taskbar (X11)"), quakePage);
+    quakeShowInTaskbarCheck_->setObjectName(QStringLiteral("quakeShowInTaskbarCheck"));
+    quakeShowInTaskbarCheck_->setToolTip(tr("On Wayland, taskbar visibility is controlled by the compositor."));
+    quakeForm->addRow(QString(), quakeShowInTaskbarCheck_);
+    quakeRaiseInactiveCheck_ = new QCheckBox(tr("Raise inactive window before hiding"), quakePage);
+    quakeRaiseInactiveCheck_->setObjectName(QStringLiteral("quakeRaiseInactiveCheck"));
+    quakeRaiseInactiveCheck_->setToolTip(tr("When the terminal is open but another window has focus, "
+        "the global shortcut raises the terminal instead of hiding it."));
+    quakeForm->addRow(QString(), quakeRaiseInactiveCheck_);
 
     quakeAnimationSpin_ = new QSpinBox(quakePage);
     quakeAnimationSpin_->setObjectName(QStringLiteral("quakeAnimationDurationSpin"));
@@ -226,6 +238,9 @@ SettingsPage::SettingsPage(int tabPosition,
     connect(quakeEnabledCheck_, &QCheckBox::toggled, this, emitQuakeSettings);
     connect(quakeFollowMouseCheck_, &QCheckBox::toggled, this, emitQuakeSettings);
     connect(quakeHideOnFocusLossCheck_, &QCheckBox::toggled, this, emitQuakeSettings);
+    connect(quakeAlwaysOnTopCheck_, &QCheckBox::toggled, this, emitQuakeSettings);
+    connect(quakeShowInTaskbarCheck_, &QCheckBox::toggled, this, emitQuakeSettings);
+    connect(quakeRaiseInactiveCheck_, &QCheckBox::toggled, this, emitQuakeSettings);
     connect(quakeWidthSpin_, qOverload<int>(&QSpinBox::valueChanged), this, emitQuakeSettings);
     connect(quakeHeightSpin_, qOverload<int>(&QSpinBox::valueChanged), this, emitQuakeSettings);
     connect(quakeAnimationSpin_, qOverload<int>(&QSpinBox::valueChanged), this, emitQuakeSettings);
@@ -359,6 +374,22 @@ SettingsPage::SettingsPage(int tabPosition,
     sidePanelWidthSpin_->setSuffix(tr(" px"));
     sidePanelWidthSpin_->setValue(210);
     tabsForm->addRow(tr("Side panel width"), sidePanelWidthSpin_);
+    titleLimitSpin_ = new QSpinBox(tabsPage);
+    titleLimitSpin_->setRange(0, 256);
+    titleLimitSpin_->setSpecialValueText(tr("Unlimited"));
+    titleLimitSpin_->setObjectName(QStringLiteral("tabTitleCharacterLimitSpin"));
+    tabsForm->addRow(tr("Maximum tab title length"), titleLimitSpin_);
+    minimumTabWidthSpin_ = new QSpinBox(tabsPage);
+    minimumTabWidthSpin_->setRange(80, 600);
+    minimumTabWidthSpin_->setValue(80);
+    minimumTabWidthSpin_->setSuffix(tr(" px"));
+    minimumTabWidthSpin_->setObjectName(QStringLiteral("minimumSideTabWidthSpin"));
+    tabsForm->addRow(tr("Minimum side tab width"), minimumTabWidthSpin_);
+    const auto emitSizing = [this] {
+        emit tabSizingChanged(titleLimitSpin_->value(), minimumTabWidthSpin_->value());
+    };
+    connect(titleLimitSpin_, qOverload<int>(&QSpinBox::valueChanged), this, emitSizing);
+    connect(minimumTabWidthSpin_, qOverload<int>(&QSpinBox::valueChanged), this, emitSizing);
     auto *widthNote = new QLabel(tr("Side panel width is saved automatically."), tabsPage);
     widthNote->setWordWrap(true);
     tabsForm->addRow(QString(), widthNote);
@@ -441,6 +472,8 @@ void SettingsPage::setSideTabOptionsEnabled(bool enabled)
 {
     sideTabLayoutCombo_->setEnabled(enabled);
     sidePanelWidthSpin_->setEnabled(enabled && sideTabLayoutCombo_->currentData().toBool());
+    if (minimumTabWidthSpin_)
+        minimumTabWidthSpin_->setEnabled(enabled && sideTabLayoutCombo_->currentData().toBool());
 }
 
 void SettingsPage::setTerminalPadding(int padding)
@@ -451,9 +484,19 @@ void SettingsPage::setTerminalPadding(int padding)
     }
 }
 
+void SettingsPage::setTabSizing(int titleLimit, int minimumWidth)
+{
+    const QSignalBlocker titleBlocker(titleLimitSpin_);
+    const QSignalBlocker minimumBlocker(minimumTabWidthSpin_);
+    const QSignalBlocker widthBlocker(sidePanelWidthSpin_);
+    titleLimitSpin_->setValue(titleLimit);
+    minimumTabWidthSpin_->setValue(minimumWidth);
+    sidePanelWidthSpin_->setMinimum(minimumWidth);
+}
+
 void SettingsPage::setSidePanelWidth(int width)
 {
-    const int bounded = qBound(80, width, 800);
+    const int bounded = qBound(sidePanelWidthSpin_->minimum(), width, 800);
     // Do not write the same value back while the user is typing it. This
     // preserves the spin box's text and cursor during the synchronous save.
     if (sidePanelWidthSpin_->value() == bounded) {
@@ -529,6 +572,9 @@ void SettingsPage::setQuakeModeSettings(const QuakeModeSettings &settings)
     const QSignalBlocker monitorBlocker(quakeMonitorCombo_);
     const QSignalBlocker followBlocker(quakeFollowMouseCheck_);
     const QSignalBlocker focusLossBlocker(quakeHideOnFocusLossCheck_);
+    const QSignalBlocker onTopBlocker(quakeAlwaysOnTopCheck_);
+    const QSignalBlocker taskbarBlocker(quakeShowInTaskbarCheck_);
+    const QSignalBlocker raiseBlocker(quakeRaiseInactiveCheck_);
     const QSignalBlocker animationBlocker(quakeAnimationSpin_);
     const QSignalBlocker stepBlocker(quakeGeometryStepSpin_);
     const QSignalBlocker stepUnitBlocker(quakeGeometryStepUnitCombo_);
@@ -558,6 +604,9 @@ void SettingsPage::setQuakeModeSettings(const QuakeModeSettings &settings)
     quakeMonitorCombo_->setCurrentIndex(monitorIndex >= 0 ? monitorIndex : 0);
     quakeFollowMouseCheck_->setChecked(settings.followMouse);
     quakeHideOnFocusLossCheck_->setChecked(settings.hideOnFocusLoss);
+    quakeAlwaysOnTopCheck_->setChecked(settings.alwaysOnTop);
+    quakeShowInTaskbarCheck_->setChecked(settings.showInTaskbar);
+    quakeRaiseInactiveCheck_->setChecked(settings.raiseInactiveOnToggle);
     quakeAnimationSpin_->setValue(settings.animationDurationMs);
     quakeGeometryStepUnitCombo_->setCurrentIndex(quakeGeometryStepUnitCombo_->findData(
         static_cast<int>(settings.geometryStepUnit)));
@@ -583,6 +632,9 @@ QuakeModeSettings SettingsPage::quakeModeSettings() const
     settings.monitorName = quakeMonitorCombo_->currentData().toString();
     settings.followMouse = quakeFollowMouseCheck_->isChecked();
     settings.hideOnFocusLoss = quakeHideOnFocusLossCheck_->isChecked();
+    settings.alwaysOnTop = quakeAlwaysOnTopCheck_->isChecked();
+    settings.showInTaskbar = quakeShowInTaskbarCheck_->isChecked();
+    settings.raiseInactiveOnToggle = quakeRaiseInactiveCheck_->isChecked();
     settings.animationDurationMs = quakeAnimationSpin_->value();
     settings.geometryStep = quakeGeometryStepSpin_->value();
     settings.geometryStepUnit = static_cast<QuakeModeSettings::DimensionUnit>(

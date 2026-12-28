@@ -1,4 +1,9 @@
 #include "MainWindow.h"
+#include "../session/SessionProviderRegistry.h"
+#include "../session/SessionProvider.h"
+#include "../session/SessionRunningImportProvider.h"
+#include "../session/SshDisplayHostname.h"
+#include "../config/RemoteTerminalTitle.h"
 
 #include "../config/AutostartManager.h"
 #include "ProfileDialog.h"
@@ -351,6 +356,10 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
             qputenv("XDG_ACTIVATION_TOKEN", activationToken.toUtf8());
         }
         toggleQuakeMode();
+        // X11 shortcuts are received on a separate X connection. Qt may not
+        // know their user-input timestamp and the WM can reject activation.
+        if (quakeTargetVisible_ && isVisible() && !QApplication::activeModalWidget())
+            requestQuakeX11Activation(this, globalShortcutManager_->x11ActivationTimestamp());
         if (isWaylandSession() && !activationToken.isEmpty()) {
             qunsetenv("XDG_ACTIVATION_TOKEN");
         }
@@ -360,23 +369,21 @@ MainWindow::MainWindow(QWidget *parent, QDBusConnection portalBus)
         updateQuakeLocalShortcuts();
         if (registered) {
             statusBar()->showMessage(tr("Global Quake mode shortcut is active."), 4000);
-            if (quakeStartupHidePending_ && quakeSettings_.enabled && isVisible()) {
+            if (quakeStartupHidePending_ && quakeSettings_.enabled)
                 quakeStartupHidePending_ = false;
-                quakeTargetVisible_ = false;
-                hide();
-            }
         }
         syncTrayRecovery();
     });
     connect(globalShortcutManager_, &GlobalShortcutManager::sessionClosed,
             this, [this] {
-        if (quakeSettings_.enabled) {
+        if (startupInitialized_ && quakeSettings_.enabled && !isVisible() && !canHideQuakeWindow())
             showQuakeWindow(false);
-        }
     });
     connect(globalShortcutManager_, &GlobalShortcutManager::errorOccurred,
             this, [this](const QString &message) {
         quakeStartupHidePending_ = false;
+        if (startupInitialized_ && quakeSettings_.enabled && !isVisible() && !canHideQuakeWindow())
+            showQuakeWindow(false);
         updateQuakeLocalShortcuts();
         statusBar()->showMessage(globalShortcutManager_->isRegistered()
             ? tr("Some global shortcuts are unavailable: %1").arg(message)
@@ -479,42 +486,56 @@ void MainWindow::changeEvent(QEvent *event)
     }
 }
 
+void MainWindow::startInitialWindow()
+{
+    startupInitialized_ = true;
+    if (!quakeSettings_.enabled) {
+        show();
+        return;
+    }
+    // Never map and immediately hide the window. A working shortcut or tray
+    // provides recovery without presenting a frame during initialization.
+    quakeTargetVisible_ = false;
+    if (canHideQuakeWindow()) {
+        syncTrayRecovery();
+        return;
+    }
+    const auto primary = shortcutSequences_.value(QStringLiteral("toggleQuakeMode"));
+    const auto secondary = shortcutSequences_.value(QStringLiteral("toggleQuakeModeSecondary"));
+    if ((primary.isEmpty() && secondary.isEmpty()) || primary.count() > 1 || secondary.count() > 1) {
+        showQuakeWindow(false);
+        return;
+    }
+    quakeStartupHidePending_ = true;
+    // Portals can register asynchronously; don't strand the user if the
+    // portal or native registration never responds.
+    QTimer::singleShot(6000, this, [this] {
+        if (!quakeStartupHidePending_) return;
+        quakeStartupHidePending_ = false;
+        if (!canHideQuakeWindow() && !isVisible()) {
+            showQuakeWindow(false);
+            statusBar()->showMessage(tr("Global shortcut unavailable; QakeTerm was shown for recovery."), 8000);
+        }
+    });
+}
+
 void MainWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
-    configureQuakeX11Taskbar(this, quakeSettings_.enabled);
-    // Qt or the window manager may update the native state during mapping.
-    // Reassert the current mode once the show operation has completed.
-    QTimer::singleShot(0, this, [this] {
-        if (isVisible()) {
-            configureQuakeX11Taskbar(this, quakeSettings_.enabled);
-        }
-    });
+    configureQuakeX11Taskbar(this, quakeSettings_.enabled && !quakeSettings_.showInTaskbar);
+    // Some window managers finish managing the window after Qt's show event.
+    // Reassert the current setting after mapping, including delayed WM setup.
+    for (const int delay : {0, 150}) {
+        QTimer::singleShot(delay, this, [this] {
+            if (isVisible() && !isMinimized())
+                configureQuakeX11Taskbar(this, quakeSettings_.enabled && !quakeSettings_.showInTaskbar);
+        });
+    }
     syncTrayRecovery();
     QTimer::singleShot(0, this, [this] { syncResourceMonitoring(); });
     QTimer::singleShot(0, this, &MainWindow::applySidePanelWidth);
     QTimer::singleShot(0, this, &MainWindow::scheduleQuakeFocusLossCheck);
-    if (quakeSettings_.enabled && !quakeInitialGeometryApplied_) {
-        quakeInitialGeometryApplied_ = true;
-        quakeTargetVisible_ = true;
-        activeQuakeScreen_ = selectedQuakeScreen();
-        if (isWaylandSession()) {
-            statusBar()->showMessage(tr("The Wayland compositor controls window placement; "
-                                        "top-edge positioning and slide animation are unavailable."),
-                                     10000);
-        } else if (QScreen *screen = selectedQuakeScreen()) {
-            setGeometry(quakeTargetGeometry(screen));
-        }
 
-        if (globalShortcutManager_ && globalShortcutManager_->isRegistered()) {
-            quakeTargetVisible_ = false;
-            hide();
-        } else {
-            // Stay visible until the portal resolves registration. If registration
-            // fails, the user must never be left with an inaccessible hidden window.
-            quakeStartupHidePending_ = true;
-        }
-    }
 }
 
 void MainWindow::hideEvent(QHideEvent *event)
@@ -723,6 +744,7 @@ void MainWindow::openSettingsTab()
                                      confirmMultilinePaste_, terminalPadding_, tabs_,
                                      quakeSettings_, monitorNames, profiles_,
                                      shortcutSequences_, globalTabTitleSettings_);
+    settingsPage_->setTabSizing(titleCharacterLimit_, minimumTabWidth_);
     settingsPage_->setSidePanelWidth(sidePanelWidth_);
     settingsPage_->setSessionPersistenceEnabled(sessionPersistenceEnabled_);
     settingsPage_->setResourceOverlayPosition(resourceOverlayPosition_);
@@ -751,6 +773,7 @@ void MainWindow::openSettingsTab()
             this, &MainWindow::setTabPosition);
     connect(settingsPage_, &SettingsPage::sideTabLayoutChanged,
             this, &MainWindow::setSideTabLayout);
+    connect(settingsPage_, &SettingsPage::tabSizingChanged, this, &MainWindow::setTabSizing);
     connect(settingsPage_, &SettingsPage::sidePanelWidthChanged,
             this, &MainWindow::setSidePanelWidth);
     connect(settingsPage_, &SettingsPage::tabCloseButtonModeChanged,
@@ -867,7 +890,12 @@ void MainWindow::restoreUiSettings()
     bool widthOk = false;
     const int storedWidth = settings.value(QStringLiteral("ui/sidePanelWidth"),
         settings.value(QStringLiteral("ui/leftPanelWidth"), 210)).toInt(&widthOk);
-    sidePanelWidth_ = qBound(80, widthOk ? storedWidth : 210, 800);
+    titleCharacterLimit_ = qBound(0, settings.value(QStringLiteral("ui/tabTitleCharacterLimit"), 0).toInt(), 256);
+    minimumTabWidth_ = qBound(80, settings.value(QStringLiteral("ui/minimumSideTabWidth"), 80).toInt(), 600);
+    sideButtonPanel_->setMinimumWidth(minimumTabWidth_);
+    tabs_->setTitleCharacterLimit(titleCharacterLimit_);
+    sideButtonPanel_->setTitleCharacterLimit(titleCharacterLimit_);
+    sidePanelWidth_ = qBound(minimumTabWidth_, widthOk ? storedWidth : 210, 800);
 
     using CloseMode = TerminalTabWidget::CloseButtonMode;
     bool modeOk = false;
@@ -963,6 +991,7 @@ void MainWindow::applyTabPresentation()
         const int tabsIndex = splitter_->indexOf(tabs_);
         if (panelIndex >= 0) {
             splitter_->setStretchFactor(panelIndex, 0);
+            splitter_->setCollapsible(panelIndex, false);
         }
         if (tabsIndex >= 0) {
             splitter_->setStretchFactor(tabsIndex, 1);
@@ -982,7 +1011,7 @@ void MainWindow::applyTabPresentation()
 
 void MainWindow::saveSidePanelWidth(int width)
 {
-    sidePanelWidth_ = qBound(80, width, 800);
+    sidePanelWidth_ = qBound(minimumTabWidth_, width, 800);
     QDir().mkpath(ProfileStore::defaultConfigDirectory());
     QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
     settings.setValue(QStringLiteral("ui/sidePanelWidth"), sidePanelWidth_);
@@ -993,6 +1022,23 @@ void MainWindow::saveSidePanelWidth(int width)
     if (settingsPage_) {
         settingsPage_->setSidePanelWidth(sidePanelWidth_);
     }
+}
+
+void MainWindow::setTabSizing(int titleLimit, int minimumWidth)
+{
+    titleCharacterLimit_ = qBound(0, titleLimit, 256);
+    minimumTabWidth_ = qBound(80, minimumWidth, 600);
+    tabs_->setTitleCharacterLimit(titleCharacterLimit_);
+    sideButtonPanel_->setTitleCharacterLimit(titleCharacterLimit_);
+    sideButtonPanel_->setMinimumWidth(minimumTabWidth_);
+    splitter_->setCollapsible(splitter_->indexOf(sideButtonPanel_), false);
+    QSettings settings(ProfileStore::uiSettingsFilePath(), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("ui/tabTitleCharacterLimit"), titleCharacterLimit_);
+    settings.setValue(QStringLiteral("ui/minimumSideTabWidth"), minimumTabWidth_);
+    settings.sync();
+    if (settingsPage_) settingsPage_->setTabSizing(titleCharacterLimit_, minimumTabWidth_);
+    saveSidePanelWidth(qMax(sidePanelWidth_, minimumTabWidth_));
+    applySidePanelWidth();
 }
 
 void MainWindow::setSidePanelWidth(int width)
@@ -1066,6 +1112,16 @@ void MainWindow::showTerminalContextMenu(TerminalPage *page, const QPoint &globa
     QAction *copyAction = menu.addAction(tr("Copy"));
     copyAction->setEnabled(!terminal->selectedText().isEmpty());
     QAction *pasteAction = menu.addAction(tr("Paste"));
+    QAction *sshCurrentAction = nullptr;
+    QAction *sshNewAction = nullptr;
+    QAction *sshImportAction = nullptr;
+    if (hasSshProvider()) {
+        menu.addSeparator();
+        sshCurrentAction = menu.addAction(tr("Saved SSH in this terminal..."));
+        sshNewAction = menu.addAction(tr("Saved SSH in new tab..."));
+    }
+    if (hasSshImportProvider())
+        sshImportAction = menu.addAction(tr("Import running SSH connection..."));
 
     QAction *selected = menu.exec(globalPosition);
     // A shell may exit or a tab may be removed while a popup is open.
@@ -1087,6 +1143,12 @@ void MainWindow::showTerminalContextMenu(TerminalPage *page, const QPoint &globa
         terminal->copyClipboard();
     } else if (selected == pasteAction) {
         terminal->pasteClipboard();
+    } else if (selected == sshCurrentAction) {
+        openSavedSsh(guardedPage.data());
+    } else if (selected == sshNewAction) {
+        openSavedSsh();
+    } else if (selected == sshImportAction) {
+        importRunningSsh(guardedPage.data());
     }
 }
 
@@ -1538,6 +1600,69 @@ TerminalTitleData MainWindow::collectTerminalTitleData(
         data.foregroundProcess = processNameForPid(foregroundProcessGroup);
     }
 
+    const auto isSsh = [](const QString &name) {
+        return name == QStringLiteral("ssh") || name == QStringLiteral("ssh1")
+            || name == QStringLiteral("ssh2") || name == QStringLiteral("qts-cli")
+            || name == QStringLiteral("sshpass");
+    };
+    // A remote shell is not part of the local /proc tree. Use the actual SSH
+    // destination plus OSC title updates emitted by the remote shell/apps.
+    if (providerRegistry_ && (isSsh(data.foregroundProcess) || isSsh(data.shell))) {
+        for (auto *provider : providerRegistry_->providers()) {
+            if (provider->id() != QStringLiteral("ssh")) continue;
+            auto *importer = qobject_cast<SessionRunningImportProvider *>(dynamic_cast<QObject *>(provider));
+            SessionRunningImport detected;
+            if (!importer || !importer->importRunning(shellPid, foregroundProcessGroup, detected, nullptr))
+                break;
+            const auto localHost = data.hostname;
+            const auto endpoint = SshDisplayHostname::endpoint(detected.options);
+            const bool managedLaunch = !endpoint.isEmpty() && data.shell == QStringLiteral("qts-cli")
+                && terminal->property(SshDisplayHostname::launchEndpointProperty).toStringList() == endpoint;
+            const auto destination = detected.options.value(QStringLiteral("host"));
+            const auto connectionKey = QString::number(foregroundProcessGroup) + QLatin1Char(':') + destination;
+            const bool newConnection = terminal->property("qaketermObservedSshConnection").toString() != connectionKey;
+            if (newConnection) {
+                terminal->setProperty("qaketermObservedSshConnection", connectionKey);
+                terminal->setProperty("qaketermSshTitleBaseline", data.terminalTitle);
+                terminal->setProperty("qaketermSshRemotePath", QString());
+                terminal->setProperty("qaketermSshRemoteHost", destination);
+                QString alias;
+                if (managedLaunch) {
+                    alias = SshDisplayHostname::label(terminal->property(
+                        SshDisplayHostname::launchHostnameProperty).toString());
+                } else {
+                    SavedConnections store(ProfileStore::defaultConfigDirectory() + QStringLiteral("/connections.json"));
+                    QList<SavedConnection> entries;
+                    if (store.load(entries))
+                        alias = SshDisplayHostname::resolveSaved(entries, detected.options);
+                }
+                terminal->setProperty("qaketermSshDisplayHostname", alias);
+            }
+            data.remoteSession = true;
+            data.hostname = terminal->property("qaketermSshRemoteHost").toString();
+            data.shell = QStringLiteral("ssh");
+            data.foregroundProcess = QStringLiteral("ssh");
+            const auto reported = RemoteTerminalTitle::prompt(data.terminalTitle, destination,
+                                                               data.hostname, localHost);
+            if (!reported.host.isEmpty()) {
+                terminal->setProperty("qaketermSshRemoteHost", reported.host);
+                terminal->setProperty("qaketermSshRemotePath", reported.path);
+                data.hostname = reported.host;
+            } else if (!data.terminalTitle.isEmpty()
+                       && data.terminalTitle != terminal->property("qaketermSshTitleBaseline").toString()) {
+                // App-supplied title, not a verified remote process name.
+                data.foregroundProcess = data.terminalTitle;
+                data.remoteProgramTitle = true;
+            }
+            // The alias is presentation metadata only. Never replace the
+            // original hostname, OSC title, working directory or program.
+            data.displayHostname = terminal->property("qaketermSshDisplayHostname").toString();
+            data.workingDirectory = terminal->property("qaketermSshRemotePath").toString();
+            return data;
+        }
+    }
+    terminal->setProperty("qaketermObservedSshConnection", QString());
+    terminal->setProperty("qaketermSshDisplayHostname", QString());
     if (!data.foregroundProcess.isEmpty()) {
         data.workingDirectory = workingDirectoryForPid(foregroundProcessGroup);
     }
@@ -1575,6 +1700,8 @@ void MainWindow::setQuakeModeSettings(const QuakeModeSettings &settings)
     }
 
     const bool wasEnabled = quakeSettings_.enabled;
+    const bool stackingChanged = settings.alwaysOnTop != quakeSettings_.alwaysOnTop;
+    const bool taskbarChanged = settings.showInTaskbar != quakeSettings_.showInTaskbar;
     const bool displaySelectionChanged = settings.monitorName != quakeSettings_.monitorName
         || settings.followMouse != quakeSettings_.followMouse;
     quakeSettings_ = settings;
@@ -1598,6 +1725,10 @@ void MainWindow::setQuakeModeSettings(const QuakeModeSettings &settings)
         return;
     }
 
+    if (quakeSettings_.enabled && stackingChanged)
+        applyQuakeWindowMode();
+    if (quakeSettings_.enabled && taskbarChanged)
+        configureQuakeX11Taskbar(this, !quakeSettings_.showInTaskbar);
     if (quakeSettings_.enabled && isVisible()) {
         if (isWaylandSession()) {
             statusBar()->showMessage(tr("The Wayland compositor controls window placement; "
@@ -1635,16 +1766,21 @@ void MainWindow::applyQuakeWindowMode()
 
     if (quakeSettings_.enabled) {
         if (!quakeWindowFlagsApplied_) {
-            if (isVisible()) {
+            if (isVisible())
                 normalWindowGeometry_ = geometry();
-            }
             normalWindowFlags_ = windowFlags();
-            setWindowFlags(normalWindowFlags_ | Qt::FramelessWindowHint
-                           | Qt::WindowStaysOnTopHint);
             quakeWindowFlagsApplied_ = true;
-            configureQuakeX11Taskbar(this, true);
+        }
+        Qt::WindowFlags desired = normalWindowFlags_ | Qt::FramelessWindowHint;
+        desired.setFlag(Qt::WindowStaysOnTopHint, quakeSettings_.alwaysOnTop);
+        if (windowFlags() != desired) {
+            const bool wasVisible = isVisible();
+            const auto previousGeometry = geometry();
+            setWindowFlags(desired);
+            configureQuakeX11Taskbar(this, !quakeSettings_.showInTaskbar);
             configureQuakeX11Animation(this, true, 0);
-            if (isVisible()) {
+            if (wasVisible) {
+                setGeometry(previousGeometry);
                 show();
             }
         }
@@ -1746,6 +1882,7 @@ void MainWindow::showQuakeWindow(bool animate)
     if (!quakeSettings_.enabled) {
         return;
     }
+    quakeStartupHidePending_ = false;
     if (!isVisible() || !quakeTargetVisible_) {
         quakeFocusWasOwned_ = false;
         quakeFocusLossTimer_->stop();
@@ -1932,8 +2069,13 @@ void MainWindow::toggleQuakeMode()
         statusBar()->showMessage(tr("Enable Quake mode in Settings first."), 5000);
         return;
     }
-    if (quakeTargetVisible_ && isVisible()) {
+    const bool shown = quakeTargetVisible_ && isVisible();
+    if (quakeSettings_.shouldHideOnToggle(shown, isActiveWindow(), isMinimized())) {
         hideQuakeWindow(true);
+    } else if (shown) {
+        // Keep the existing geometry and session contents. Raising an
+        // already-mapped window must not run the slide animation again.
+        showWindowFromTray(false);
     } else {
         showQuakeWindow(true);
     }

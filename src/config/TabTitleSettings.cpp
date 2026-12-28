@@ -1,4 +1,5 @@
 #include "TabTitleSettings.h"
+#include "RemoteTerminalTitle.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -29,7 +30,7 @@ bool TabTitleSettings::isValid(QString *error) const
 
     const int sourceValue = static_cast<int>(source);
     if (sourceValue < static_cast<int>(Source::WorkingDirectoryAndForegroundProcess)
-        || sourceValue > static_cast<int>(Source::ProfileName)) {
+        || sourceValue > static_cast<int>(Source::ForegroundProcessAndHostname)) {
         return fail(QStringLiteral("Invalid tab title source."));
     }
 
@@ -80,7 +81,8 @@ QString TabTitleFormatter::formatPath(const QString &path, TabTitleSettings::Pat
 QString TabTitleFormatter::formatButtonText(const TabTitleSettings &settings,
                                             const TerminalTitleData &data)
 {
-    const QString path = formatPath(data.workingDirectory, settings.pathFormat);
+    const QString path = data.remoteSession && settings.pathFormat != TabTitleSettings::PathFormat::DirectoryName
+        ? data.workingDirectory : formatPath(data.workingDirectory, settings.pathFormat);
     const QString foreground = data.foregroundProcess.isEmpty()
         ? data.shell : data.foregroundProcess;
     const auto combinePathAndProgram = [&path](const QString &program) {
@@ -93,19 +95,33 @@ QString TabTitleFormatter::formatButtonText(const TabTitleSettings &settings,
         return path + QLatin1Char(':') + program;
     };
 
+    const QString hostname = data.displayHostname.isEmpty() ? data.hostname : data.displayHostname;
+    const auto hostAnd = [&hostname](const QString &value) {
+        if (hostname.isEmpty()) return value;
+        if (value.isEmpty()) return hostname;
+        return hostname + QLatin1Char(':') + value;
+    };
     switch (settings.source) {
     case TabTitleSettings::Source::WorkingDirectoryAndForegroundProcess:
-        return combinePathAndProgram(foreground.isEmpty() ? data.profileName : foreground);
+        return data.remoteSession && path.isEmpty() ? hostAnd(foreground)
+            : combinePathAndProgram(foreground.isEmpty() ? data.profileName : foreground);
     case TabTitleSettings::Source::WorkingDirectoryAndShell:
-        return combinePathAndProgram(data.shell.isEmpty() ? data.profileName : data.shell);
+        return data.remoteSession && path.isEmpty() ? hostAnd(data.shell)
+            : combinePathAndProgram(data.shell.isEmpty() ? data.profileName : data.shell);
     case TabTitleSettings::Source::TerminalTitle:
-        return data.terminalTitle.isEmpty() ? data.profileName : data.terminalTitle;
+        if (data.terminalTitle.isEmpty())
+            return data.remoteSession && !hostname.isEmpty() ? hostname : data.profileName;
+        return RemoteTerminalTitle::replaceHostname(data.terminalTitle, data.hostname, data.displayHostname);
     case TabTitleSettings::Source::ForegroundProcessOnly:
         return foreground.isEmpty() ? data.profileName : foreground;
     case TabTitleSettings::Source::ShellOnly:
         return data.shell.isEmpty() ? data.profileName : data.shell;
     case TabTitleSettings::Source::ProfileName:
         return data.profileName;
+    case TabTitleSettings::Source::WorkingDirectoryAndHostname:
+        return hostAnd(path);
+    case TabTitleSettings::Source::ForegroundProcessAndHostname:
+        return hostAnd(foreground);
     }
     return data.profileName;
 }
@@ -121,7 +137,7 @@ QString TabTitleFormatter::formatToolTip(const TabTitleSettings &settings,
             label = QStringLiteral("Working directory");
             value = data.workingDirectory;
         } else if (field == QStringLiteral("foregroundProcess")) {
-            label = QStringLiteral("Foreground process");
+            label = data.remoteProgramTitle ? QStringLiteral("Remote application title") : QStringLiteral("Foreground process");
             value = data.foregroundProcess;
         } else if (field == QStringLiteral("shell")) {
             label = QStringLiteral("Shell");
@@ -131,7 +147,9 @@ QString TabTitleFormatter::formatToolTip(const TabTitleSettings &settings,
             value = data.profileName;
         } else if (field == QStringLiteral("hostname")) {
             label = QStringLiteral("Hostname");
-            value = data.hostname;
+            value = data.displayHostname.isEmpty() ? data.hostname : data.displayHostname;
+            if (!data.hostname.isEmpty() && data.hostname != value)
+                value += QStringLiteral(" (%1)").arg(data.hostname);
         } else if (field == QStringLiteral("terminalTitle")) {
             label = QStringLiteral("Terminal title");
             value = data.terminalTitle;

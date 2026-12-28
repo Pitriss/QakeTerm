@@ -12,6 +12,8 @@ struct TabTitleSettings
         ForegroundProcessOnly = 3,
         ShellOnly = 4,
         ProfileName = 5,
+        WorkingDirectoryAndHostname = 6,
+        ForegroundProcessAndHostname = 7,
     };
 
     enum class PathFormat : int {
@@ -44,6 +46,9 @@ struct TerminalTitleData
     QString profileName;
     QString hostname;
     QString terminalTitle;
+    bool remoteSession = false;
+    bool remoteProgramTitle = false;
+    QString displayHostname; // Optional visual replacement for hostname, not title contents.
 };
 
 class TabTitleFormatter

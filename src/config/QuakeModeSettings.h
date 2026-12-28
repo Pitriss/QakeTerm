@@ -20,11 +20,18 @@ struct QuakeModeSettings
     QString monitorName;
     bool followMouse = false;
     bool hideOnFocusLoss = false;
+    bool alwaysOnTop = false;
+    bool showInTaskbar = false;
+    bool raiseInactiveOnToggle = true;
     int animationDurationMs = 180;
     int geometryStep = 40;
     DimensionUnit geometryStepUnit = DimensionUnit::Pixels;
 
     bool isValid(QString *error = nullptr) const;
+    bool shouldHideOnToggle(bool shown, bool active, bool minimized) const
+    {
+        return shown && !minimized && (!raiseInactiveOnToggle || active);
+    }
     QRect geometryForDisplay(const QRect &display) const;
     int geometryStepPixelsForDisplay(int displaySize) const;
     static QuakeModeSettings defaults();

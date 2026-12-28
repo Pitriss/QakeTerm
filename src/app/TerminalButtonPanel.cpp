@@ -1,4 +1,5 @@
 #include "TerminalButtonPanel.h"
+#include "TabLabelDisplay.h"
 #include "TabCloseLockIcon.h"
 
 #include <QApplication>
@@ -80,6 +81,21 @@ public:
         setText(text);
         setAccessibleName(text);
         update();
+    }
+
+    void setTitleCharacterLimit(int limit)
+    {
+        if (titleLimit_ == limit) return;
+        titleLimit_ = limit;
+        updateGeometry();
+        update();
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        auto size = QToolButton::minimumSizeHint();
+        size.setWidth(0);
+        return size;
     }
 
     QSize sizeHint() const override
@@ -199,7 +215,7 @@ protected:
         if (!option.icon.isNull()) {
             availableWidth -= option.iconSize.width() + margin;
         }
-        option.text = fontMetrics().elidedText(fullText_, Qt::ElideMiddle,
+        option.text = fontMetrics().elidedText(limitTabLabel(fullText_, titleLimit_), Qt::ElideMiddle,
                                                qMax(0, availableWidth));
         QStylePainter painter(this);
         painter.drawComplexControl(QStyle::CC_ToolButton, option);
@@ -292,6 +308,7 @@ private:
 
     QPoint pressPosition_;
     QString fullText_;
+    int titleLimit_ = 0;
     QSize closeButtonSize_;
     QToolButton *closeButton_ = nullptr;
     int tabIndex_ = -1;
@@ -319,7 +336,7 @@ public:
 
         button_ = new DragToolButton(this);
         button_->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        button_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        button_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         button_->setMinimumWidth(0);
         button_->setCheckable(true);
         button_->setAutoRaise(false);
@@ -362,6 +379,7 @@ public:
 
     void setTitle(const QString &title, const QString &toolTip)
     {
+        button_->setTitleCharacterLimit(owner_->titleCharacterLimit_);
         if (button_->text() != title) {
             button_->setFullText(title);
         }
@@ -520,7 +538,7 @@ TerminalButtonPanel::TerminalButtonPanel(QWidget *parent)
     outerLayout->addWidget(scrollArea_);
 
     rowsWidget_ = new QWidget(scrollArea_);
-    rowsWidget_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    rowsWidget_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     rowsWidget_->setMinimumWidth(0);
     rowsLayout_ = new QVBoxLayout(rowsWidget_);
     rowsLayout_->setContentsMargins(0, 0, 0, 0);
@@ -575,6 +593,12 @@ void TerminalButtonPanel::setCloseButtonMode(TerminalTabWidget::CloseButtonMode 
 TerminalTabWidget::CloseButtonMode TerminalButtonPanel::closeButtonMode() const
 {
     return closeButtonMode_;
+}
+
+void TerminalButtonPanel::setTitleCharacterLimit(int limit)
+{
+    titleCharacterLimit_ = qMax(0, limit);
+    refresh();
 }
 
 void TerminalButtonPanel::refresh()

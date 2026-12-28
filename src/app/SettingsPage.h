@@ -40,6 +40,7 @@ public:
     void setSideTabOptionsEnabled(bool enabled);
     void setTerminalPadding(int padding);
     void setSidePanelWidth(int width);
+    void setTabSizing(int titleLimit, int minimumWidth);
     void setConfirmMultilinePasteEnabled(bool enabled);
     void setSessionPersistenceEnabled(bool enabled);
     void setResourceOverlayPosition(int position);
@@ -63,6 +64,7 @@ signals:
     void autostartChanged(bool enabled);
     void quakeModeSettingsChanged(const QuakeModeSettings &settings);
     void sidePanelWidthChanged(int width);
+    void tabSizingChanged(int titleLimit, int minimumWidth);
 
 private:
     QTabWidget *sections_ = nullptr;
@@ -75,6 +77,8 @@ private:
     QComboBox *resourceOverlayPositionCombo_ = nullptr;
     QComboBox *sideTabLayoutCombo_ = nullptr;
     QSpinBox *sidePanelWidthSpin_ = nullptr;
+    QSpinBox *titleLimitSpin_ = nullptr;
+    QSpinBox *minimumTabWidthSpin_ = nullptr;
     QComboBox *closeButtonModeCombo_ = nullptr;
     QCheckBox *confirmMultilinePasteCheck_ = nullptr;
     QCheckBox *sessionPersistenceCheck_ = nullptr;
@@ -84,6 +88,9 @@ private:
     QCheckBox *quakeEnabledCheck_ = nullptr;
     QCheckBox *quakeFollowMouseCheck_ = nullptr;
     QCheckBox *quakeHideOnFocusLossCheck_ = nullptr;
+    QCheckBox *quakeAlwaysOnTopCheck_ = nullptr;
+    QCheckBox *quakeShowInTaskbarCheck_ = nullptr;
+    QCheckBox *quakeRaiseInactiveCheck_ = nullptr;
     QSpinBox *quakeWidthSpin_ = nullptr;
     QComboBox *quakeWidthUnitCombo_ = nullptr;
     QSpinBox *quakeHeightSpin_ = nullptr;

@@ -8,7 +8,7 @@ artifact_root=$2
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
 : "${GH_TOKEN:?GH_TOKEN must be set}"
 version=$(ci_validate_release_version "$tag")
-packages=(qaketerm qaketerm-provider-rdp qaketerm-provider-vnc qaketerm-provider-scrcpy qaketerm-provider-vmrc)
+packages=(qaketerm qaketerm-provider-rdp qaketerm-provider-vnc qaketerm-provider-scrcpy qaketerm-provider-vmrc qaketerm-provider-ssh)
 assets=()
 
 for arch in amd64 arm64; do

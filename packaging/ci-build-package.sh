@@ -26,6 +26,7 @@ packages=(
     qaketerm-provider-vnc
     qaketerm-provider-scrcpy
     qaketerm-provider-vmrc
+    qaketerm-provider-ssh
 )
 artifacts=()
 for name in "${packages[@]}"; do

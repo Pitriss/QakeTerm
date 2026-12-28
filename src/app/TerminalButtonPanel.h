@@ -24,6 +24,7 @@ public:
     void setCloseButtonMode(TerminalTabWidget::CloseButtonMode mode);
     TerminalTabWidget::CloseButtonMode closeButtonMode() const;
     void refresh();
+    void setTitleCharacterLimit(int limit);
     void refreshCurrentTab();
 
 signals:
@@ -50,6 +51,7 @@ private:
     QVBoxLayout *rowsLayout_ = nullptr;
     QPointer<TerminalTabWidget> tabs_;
     QList<Row *> rows_;
+    int titleCharacterLimit_ = 0;
     TerminalTabWidget::CloseButtonMode closeButtonMode_ =
         TerminalTabWidget::CloseButtonMode::OnHover;
 };

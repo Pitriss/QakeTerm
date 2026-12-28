@@ -15,6 +15,8 @@ private slots:
         QVERIFY(settings.isValid());
         QVERIFY(!settings.enabled);
         QVERIFY(!settings.hideOnFocusLoss);
+        QVERIFY(!settings.showInTaskbar);
+        QVERIFY(settings.raiseInactiveOnToggle);
         QCOMPARE(settings.width, 100);
         QCOMPARE(settings.widthUnit, QuakeModeSettings::DimensionUnit::Percent);
         QCOMPARE(settings.height, 50);
@@ -22,6 +24,19 @@ private slots:
         QCOMPARE(settings.animationDurationMs, 180);
         QCOMPARE(settings.geometryStep, 40);
         QCOMPARE(settings.geometryStepUnit, QuakeModeSettings::DimensionUnit::Pixels);
+    }
+
+    void toggleRaisesInactiveBeforeHiding()
+    {
+        QuakeModeSettings settings;
+        QVERIFY(!settings.shouldHideOnToggle(false, false, false));
+        QVERIFY(!settings.shouldHideOnToggle(true, false, false));
+        QVERIFY(settings.shouldHideOnToggle(true, true, false));
+        QVERIFY(!settings.shouldHideOnToggle(true, false, true));
+        settings.raiseInactiveOnToggle = false;
+        QVERIFY(settings.shouldHideOnToggle(true, false, false));
+        QVERIFY(!settings.shouldHideOnToggle(false, false, false));
+        QVERIFY(!settings.shouldHideOnToggle(true, false, true));
     }
 
     void rejectsOutOfRangeValues()
@@ -140,6 +155,8 @@ private slots:
         expected.monitorName = QStringLiteral("DP-2-3-3");
         expected.followMouse = true;
         expected.hideOnFocusLoss = true;
+        expected.showInTaskbar = true;
+        expected.raiseInactiveOnToggle = false;
         expected.animationDurationMs = 325;
         expected.geometryStep = 5;
         expected.geometryStepUnit = QuakeModeSettings::DimensionUnit::Percent;
@@ -156,6 +173,8 @@ private slots:
         QCOMPARE(actual.monitorName, expected.monitorName);
         QCOMPARE(actual.followMouse, expected.followMouse);
         QCOMPARE(actual.hideOnFocusLoss, expected.hideOnFocusLoss);
+        QCOMPARE(actual.showInTaskbar, expected.showInTaskbar);
+        QCOMPARE(actual.raiseInactiveOnToggle, expected.raiseInactiveOnToggle);
         QCOMPARE(actual.animationDurationMs, expected.animationDurationMs);
         QCOMPARE(actual.geometryStep, expected.geometryStep);
         QCOMPARE(actual.geometryStepUnit, expected.geometryStepUnit);

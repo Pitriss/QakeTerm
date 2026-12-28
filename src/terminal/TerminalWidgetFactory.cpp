@@ -31,8 +31,10 @@ public:
 
 QTermWidget *TerminalWidgetFactory::create(const TerminalProfile &profile,
                                            QWidget *parent,
-                                           QString *error)
+                                           QString *error,
+                                           const TerminalProfile *integrationProfile)
 {
+    const auto &integration = integrationProfile ? *integrationProfile : profile;
     QString validationError;
     if (!profile.isValid(&validationError)) {
         if (error) {
@@ -43,7 +45,7 @@ QTermWidget *TerminalWidgetFactory::create(const TerminalProfile &profile,
 
     auto *terminal = new QTermWidget(0, parent);
     terminal->setShellProgram(profile.shellProgram);
-    terminal->setProperty("qaketermLaunchShellProgram", profile.shellProgram);
+    terminal->setProperty("qaketermLaunchShellProgram", integration.shellProgram);
     terminal->setArgs(profile.arguments);
     const QString launchWorkingDirectory = profile.workingDirectory.isEmpty()
         ? QDir::homePath() : profile.workingDirectory;
@@ -57,9 +59,9 @@ QTermWidget *TerminalWidgetFactory::create(const TerminalProfile &profile,
             environment.insert(entry.left(separator), entry.mid(separator + 1));
         }
     }
-    environment = ShellIntegration::withAutomaticBashTitle(profile.shellProgram,
+    environment = ShellIntegration::withAutomaticBashTitle(integration.shellProgram,
                                                              std::move(environment));
-    if (ShellIntegration::supportsBashCloseGuard(profile.shellProgram, profile.arguments)) {
+    if (ShellIntegration::supportsBashCloseGuard(integration.shellProgram, integration.arguments)) {
         auto *guard = new CloseGuardDirectory(terminal);
         if (guard->directory.isValid()) {
             const QString marker = guard->directory.filePath(QStringLiteral("locked"));
@@ -87,7 +89,8 @@ QTermWidget *TerminalWidgetFactory::create(const TerminalProfile &profile,
 
 QTermWidget *TerminalWidgetFactory::createStarted(const TerminalProfile &profile,
                                                     QWidget *parent,
-                                                    QString *error)
+                                                    QString *error,
+                                                    const TerminalProfile *integrationProfile)
 {
     if (error) {
         error->clear();
@@ -111,7 +114,7 @@ QTermWidget *TerminalWidgetFactory::createStarted(const TerminalProfile &profile
         }
         return nullptr;
     }
-    QPointer<QTermWidget> terminal(create(profile, parent, error));
+    QPointer<QTermWidget> terminal(create(profile, parent, error, integrationProfile));
     if (!terminal) {
         return nullptr;
     }

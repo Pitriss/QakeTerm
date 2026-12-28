@@ -1,15 +1,24 @@
 #include "MainWindow.h"
+#include "TerminalPage.h"
 #include "../session/SavedConnections.h"
+#include "../session/SavedSshPicker.h"
+#include "../session/SshShellCommand.h"
 #include "../session/SessionPage.h"
 #include "../session/SessionManagerPage.h"
 #include "../session/SessionProvider.h"
 #include "../session/SessionProfileProvider.h"
+#include "../session/SessionProfileFormProvider.h"
+#include "../session/SessionRunningImportProvider.h"
 #include "../session/SessionProviderRegistry.h"
 #include "../session/SessionQuickSave.h"
 #include "../session/SessionUriProvider.h"
 #include "../session/SessionUri.h"
+#include "../session/SessionTerminalLaunch.h"
 
 #include <QAction>
+#include <QFileInfo>
+#include <QMessageBox>
+#include <qtermwidget.h>
 #include <QApplication>
 #include <QIcon>
 #include <QInputDialog>
@@ -37,13 +46,7 @@ SessionQuickSaveContext quickSaveContext()
     context.available = store.load(entries, &context.error);
     if (!context.available)
         return context;
-    QSet<QString> groups;
-    for (const auto &entry : entries) {
-        const QString group = entry.group.trimmed();
-        if (!group.isEmpty())
-            groups.insert(group);
-    }
-    context.groups = groups.values();
+    context.groups = store.groups();
     return context;
 }
 
@@ -133,27 +136,15 @@ void MainWindow::setupSessionProviders(QMenu *fileMenu)
     menu->setObjectName(QStringLiteral("newSessionMenu"));
     auto *manager = menu->addAction(tr("Session manager"));
     manager->setObjectName(QStringLiteral("sessionManagerAction"));
-    connect(manager, &QAction::triggered, this, [this] {
-        for (int index = 0; index < tabs_->count(); ++index) {
-            if (dynamic_cast<SessionManagerPage *>(tabs_->widget(index))) {
-                tabs_->setCurrentIndex(index);
-                return;
-            }
-        }
-        auto *page = new SessionManagerPage(ProfileStore::defaultConfigDirectory()
-            + QStringLiteral("/connections.json"), providerRegistry_->providers(), tabs_,
-            [this](SessionProvider *provider, QWidget *content) {
-                addProviderSession(provider, content);
-            }, tabs_);
-        const int index = tabs_->addTab(page, tr("Session manager"));
-        tabs_->setTabToolTip(index, tr("Saved connections"));
-        tabs_->setCurrentIndex(index);
-        tabs_->refreshCloseButtons();
-        sideButtonPanel_->refresh();
-    });
-    if (!providers.isEmpty())
-        menu->addSeparator();
+    connect(manager, &QAction::triggered, this, [this] { openSessionManager(); });
+    bool providerSeparator = false;
     for (SessionProvider *provider : providers) {
+        if (provider->id() == QStringLiteral("ssh"))
+            continue; // SSH actions live in the terminal context menu and Session Manager.
+        if (!providerSeparator) {
+            menu->addSeparator();
+            providerSeparator = true;
+        }
         QAction *action = menu->addAction(provider->displayName());
         connect(action, &QAction::triggered, this, [this, provider] {
             openProviderSession(provider);
@@ -172,8 +163,187 @@ void MainWindow::setupSessionProviders(QMenu *fileMenu)
     settingsToolBar_->addWidget(button);
 }
 
+SessionManagerPage *MainWindow::openSessionManager(bool activate)
+{
+    for (int index = 0; index < tabs_->count(); ++index) {
+        if (auto *page = dynamic_cast<SessionManagerPage *>(tabs_->widget(index))) {
+            if (activate) tabs_->setCurrentIndex(index);
+            return page;
+        }
+    }
+    if (!providerRegistry_) return nullptr;
+    auto *page = new SessionManagerPage(savedConnectionsPath(), providerRegistry_->providers(), tabs_,
+        [this](SessionProvider *provider, QWidget *content) { addProviderSession(provider, content); }, tabs_);
+    page->setTerminalProfileChoicesProvider([this] {
+        QList<SessionProfileChoice> choices;
+        for (const auto &profile : profiles_)
+            choices.append({profile.id, profile.name});
+        return choices;
+    });
+    const int index = tabs_->addTab(page, tr("Session manager"));
+    tabs_->setTabToolTip(index, tr("Saved connections"));
+    if (activate) tabs_->setCurrentIndex(index);
+    tabs_->refreshCloseButtons();
+    sideButtonPanel_->refresh();
+    return page;
+}
+
+bool MainWindow::hasSshImportProvider() const
+{
+    if (providerRegistry_) {
+        for (auto *provider : providerRegistry_->providers())
+            if (provider->id() == QStringLiteral("ssh")
+                && qobject_cast<SessionRunningImportProvider *>(dynamic_cast<QObject *>(provider)))
+                return true;
+    }
+    return false;
+}
+
+void MainWindow::importRunningSsh(TerminalPage *page)
+{
+    if (!page || tabs_->indexOf(page) < 0 || !page->terminal() || !providerRegistry_)
+        return;
+    for (auto *provider : providerRegistry_->providers()) {
+        if (provider->id() != QStringLiteral("ssh"))
+            continue;
+        auto *extension = qobject_cast<SessionRunningImportProvider *>(dynamic_cast<QObject *>(provider));
+        if (!extension) return;
+        SessionRunningImport detected;
+        QString error;
+        if (!extension->importRunning(page->terminal()->getShellPID(),
+                page->terminal()->getForegroundProcessId(), detected, &error)) {
+            QMessageBox box(QMessageBox::Information, tr("Import running SSH"),
+                error.isEmpty() ? tr("No importable running SSH connection found.") : error,
+                QMessageBox::Ok, this);
+            box.setTextFormat(Qt::PlainText);
+            box.exec();
+            return;
+        }
+        // Keep the terminal and its existing session intact, including its
+        // working directory, terminal contents and selected tab.
+        if (terminalProfiles_.contains(page))
+            detected.options.insert(QStringLiteral("terminal-profile"), terminalProfiles_.value(page).id);
+        SavedConnection seed;
+        seed.providerId = provider->id();
+        seed.name = detected.name;
+        seed.options = detected.options;
+        if (auto *manager = openSessionManager(false)) {
+            if (manager->importConnection(seed, detected.notice))
+                statusBar()->showMessage(tr("Running SSH connection saved to Session Manager."), 8000);
+        }
+        return;
+    }
+}
+
+bool MainWindow::hasSshProvider() const
+{
+    if (providerRegistry_) {
+        for (auto *provider : providerRegistry_->providers())
+            if (provider->id() == QStringLiteral("ssh")
+                && qobject_cast<SessionProfileProvider *>(dynamic_cast<QObject *>(provider)))
+                return true;
+    }
+    return false;
+}
+
+void MainWindow::openSavedSsh(TerminalPage *current)
+{
+    SessionProvider *provider = nullptr;
+    SessionProfileProvider *extension = nullptr;
+    if (providerRegistry_) {
+        for (auto *candidate : providerRegistry_->providers()) {
+            if (candidate->id() == QStringLiteral("ssh")) {
+                provider = candidate;
+                extension = qobject_cast<SessionProfileProvider *>(dynamic_cast<QObject *>(candidate));
+                break;
+            }
+        }
+    }
+    if (!extension)
+        return;
+    const bool inCurrent = current != nullptr;
+    QPointer<TerminalPage> page(current);
+    QPointer<QTermWidget> terminal(current ? current->terminal() : nullptr);
+    const auto atLocalShell = [&] {
+        if (!page || !terminal || tabs_->indexOf(page.data()) < 0
+            || page->terminal() != terminal.data())
+            return false;
+        const int pid = terminal->getShellPID();
+        if (pid <= 0 || terminal->getForegroundProcessId() != pid)
+            return false;
+        const auto shell = QFileInfo(QFileInfo(QStringLiteral("/proc/%1/exe").arg(pid)).symLinkTarget()).fileName();
+        static const QSet<QString> supported{QStringLiteral("bash"), QStringLiteral("zsh"),
+            QStringLiteral("sh"), QStringLiteral("dash"), QStringLiteral("fish"),
+            QStringLiteral("ksh"), QStringLiteral("mksh"), QStringLiteral("ash")};
+        return supported.contains(shell);
+    };
+    const auto busy = [&] {
+        QMessageBox::information(this, tr("SSH connection"),
+            tr("The terminal is not at a supported local shell. Return to your local shell, "
+               "use qts-cli ssh pick there, or open a new SSH tab."));
+    };
+    if (inCurrent && !atLocalShell()) {
+        busy();
+        return;
+    }
+    SavedConnections store(savedConnectionsPath());
+    QList<SavedConnection> entries;
+    QString error;
+    if (!store.load(entries, &error)) {
+        QMessageBox::warning(this, tr("SSH connections"), error);
+        return;
+    }
+    const auto id = SavedSshPicker::select(entries, inCurrent ? tr("Insert command") : tr("Connect"), this);
+    if (id.isEmpty())
+        return;
+    if (inCurrent && !atLocalShell()) {
+        busy();
+        return;
+    }
+    // Reload after the modal picker so removed or edited entries are not
+    // silently launched using obsolete settings.
+    if (!store.load(entries, &error)) {
+        QMessageBox::warning(this, tr("SSH connections"), error);
+        return;
+    }
+    for (const auto &entry : entries) {
+        if (entry.id != id || entry.providerId != QStringLiteral("ssh"))
+            continue;
+        QWidget *request = extension->createSessionFromProfile(entry.options, tabs_, &error);
+        if (!request) {
+            QMessageBox::warning(this, tr("SSH connection"), error.isEmpty() ? tr("Cannot open connection.") : error);
+            return;
+        }
+        if (!inCurrent) {
+            addProviderSession(provider, request);
+            return;
+        }
+        const QString command = SessionTerminalLaunch::isRequest(request)
+            ? SshShellCommand::make(request->property("qaketermTerminalProgram").toString(), id) : QString();
+        delete request;
+        if (command.isEmpty() || !atLocalShell()) {
+            busy();
+            return;
+        }
+        // Never send Enter or clear a partially typed shell command. The
+        // user can inspect/edit the staged command before executing it.
+        tabs_->setCurrentWidget(page.data());
+        terminal->setFocus();
+        terminal->sendText(command);
+        statusBar()->showMessage(tr("SSH command inserted. Press Enter to connect."), 10000);
+        return;
+    }
+    QMessageBox::information(this, tr("SSH connection"), tr("This saved connection no longer exists."));
+}
+
 void MainWindow::openProviderSession(SessionProvider *provider)
 {
+    if (auto *form = qobject_cast<SessionProfileFormProvider *>(dynamic_cast<QObject *>(provider))) {
+        QList<SessionProfileChoice> choices;
+        for (const auto &profile : profiles_)
+            choices.append({profile.id, profile.name});
+        form->setTerminalProfileChoices(choices);
+    }
     SessionQuickSave::setContext(dynamic_cast<QObject *>(provider), quickSaveContext());
     QString error;
     QWidget *content = provider->createSession(tabs_, &error);
@@ -196,6 +366,43 @@ void MainWindow::openProviderSession(SessionProvider *provider)
             statusBar()->showMessage(tr("Session opened, but could not be saved: %1").arg(saveError), 12000);
         }
     }
+}
+
+bool MainWindow::openSavedSshById(const QString &id)
+{
+    if (closingSession_ || QApplication::activeModalWidget() || !providerRegistry_)
+        return false;
+    SavedConnections store(savedConnectionsPath());
+    QList<SavedConnection> entries;
+    QString error;
+    if (!store.load(entries, &error)) {
+        statusBar()->showMessage(tr("Cannot read saved SSH connections."), 12000);
+        return false;
+    }
+    for (const auto &entry : entries) {
+        if (entry.id != id || entry.providerId != QStringLiteral("ssh"))
+            continue;
+        for (auto *provider : providerRegistry_->providers()) {
+            if (provider->id() != QStringLiteral("ssh"))
+                continue;
+            auto *extension = qobject_cast<SessionProfileProvider *>(dynamic_cast<QObject *>(provider));
+            if (!extension)
+                return false;
+            QWidget *request = extension->createSessionFromProfile(entry.options, tabs_, &error);
+            if (!request) {
+                statusBar()->showMessage(error.isEmpty() ? tr("Could not open saved SSH connection.") : error, 12000);
+                return false;
+            }
+            // Only native terminal launch requests are valid for this route.
+            const bool opened = SessionTerminalLaunch::isRequest(request)
+                && openSshTerminalRequest(request);
+            delete request;
+            if (opened)
+                activateExistingInstance();
+            return opened;
+        }
+    }
+    return false;
 }
 
 bool MainWindow::activateExistingInstance()
@@ -242,6 +449,13 @@ bool MainWindow::openVmrcUri(const QString &uri)
 
 void MainWindow::addProviderSession(SessionProvider *provider, QWidget *content)
 {
+    if (provider->id() == QStringLiteral("ssh") && SessionTerminalLaunch::isRequest(content)) {
+        const bool opened = openSshTerminalRequest(content);
+        delete content;
+        if (!opened)
+            statusBar()->showMessage(tr("Could not start the SSH terminal."), 12000);
+        return;
+    }
     auto *page = new SessionPage(content, provider->id(), provider->displayName(), tabs_);
     connect(content, &QWidget::windowTitleChanged, this, [this, page] {
         updateProviderTabDisplay(page);

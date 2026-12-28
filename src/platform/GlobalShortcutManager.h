@@ -25,6 +25,8 @@ public:
     void unregisterShortcut();
     bool isRegistered() const;
     bool isSequenceRegistered(const QKeySequence &sequence) const;
+    // Valid only during synchronous handling of an X11 shortcut activation.
+    quint32 x11ActivationTimestamp() const { return x11ActivationTimestamp_; }
 
 signals:
     void activated(const QString &activationToken);
@@ -66,6 +68,7 @@ private:
     PendingOperation pendingOperation_ = PendingOperation::None;
     bool registered_ = false;
     bool portalRegistered_ = false;
+    quint32 x11ActivationTimestamp_ = 0;
 
 #ifdef QAKETERM_HAVE_X11
     void *x11Display_ = nullptr;
