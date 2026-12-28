@@ -1,0 +1,3 @@
+usr/lib/*/qaketerm/providers/libqaketerm-ssh-provider.so
+usr/bin/qts-cli
+usr/libexec/qaketerm/qaketerm-ssh-askpass
